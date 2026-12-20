@@ -72,31 +72,29 @@ final class ExternalDataDirTests {
     }
 
     #if os(Windows)
-    @Test func testActiveProfileReadsClaudeDataUsage() throws {
-        try pm.migrate(name: "main") // an empty profile, as on an MSIX install
+    @Test func testSetUpProfileReadsItsOwnUsage() throws {
         let data = local.appendingPathComponent("Claude-Data/claude_pzs8sxrjxfjjc")
         try write(config(org: org), to: data.appendingPathComponent("config.json"))
         try writeUsage(in: data, org: org, percent: 2)
+        try pm.migrate(name: "main") // Claude's folder becomes the profile, then a link to it
 
         let usage = try #require(pm.usage(profile: "main"))
         #expect(usage.sevenDay?.percent == 2)
         #expect(usage.orgID == org)
+        // The link and the profiles beside it are not data outside the profile.
+        #expect(pm.externalDataDirs().isEmpty)
     }
 
-    @Test func testAnotherAccountsClaudeDataIsNotTaken() throws {
-        try pm.migrate(name: "main")
-        try write(config(org: otherOrg), to: pm.profilesDir.appendingPathComponent("main/config.json"))
-        try pm.createProfile(name: "work")
+    @Test func testInactiveProfileKeepsItsOwnUsage() throws {
         let data = local.appendingPathComponent("Claude-Data/claude_pzs8sxrjxfjjc")
         try write(config(org: org), to: data.appendingPathComponent("config.json"))
         try writeUsage(in: data, org: org, percent: 2)
-
-        // main signed in to another org: Claude-Data is someone else's.
-        #expect(pm.usage(profile: "main") == nil)
-        // Only the active profile reads it.
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "work")
         try pm.switchTo(name: "work")
-        #expect(pm.usage(profile: "work")?.sevenDay?.percent == 2)
-        #expect(pm.usage(profile: "main") == nil)
+
+        #expect(pm.usage(profile: "main")?.sevenDay?.percent == 2)
+        #expect(pm.usage(profile: "work") == nil)
     }
     #endif
 }

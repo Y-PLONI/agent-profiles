@@ -48,6 +48,50 @@ extension Commands {
         }
     }
 
+    /// `shared-history on|off|relink`: one list of Claude Code and Cowork
+    /// sessions in Claude Desktop for every profile, as the Mac app's
+    /// setting. Every change needs Claude closed, so it is closed and opened
+    /// again. `relink` makes the account in use own the list again, which a
+    /// profile's first sign-in needs before it shows the others' sessions.
+    func sharedHistory(_ action: String) async throws {
+        guard ["on", "off", "relink"].contains(action) else {
+            throw CLIError.usage("shared-history takes on, off or relink")
+        }
+        let manager = claude
+        guard !manager.profiles().isEmpty else {
+            throw CLIError.failed("set Claude Desktop profiles up first: setup claude <name>")
+        }
+        let enabled = manager.sharedHistoryEnabled
+        if action == "on" && enabled || action == "off" && !enabled {
+            return reportSharedHistory(enabled, backup: nil, "Shared history is \(enabled ? "on" : "off") already.")
+        }
+        guard action != "relink" || enabled else { throw CLIError.failed("shared history is off") }
+        guard let desktop = context.claudeDesktop else {
+            throw CLIError.failed("change shared history in the Agent Profiles app")
+        }
+        guard try await desktop.quit() else { throw CLIError.failed("Claude did not quit, so shared history was not changed") }
+        var backup: URL?
+        do {
+            if action == "off" { try manager.disableSharedHistory() }
+            else { backup = try manager.enableSharedHistory(promoteActive: true) }
+        } catch {
+            try? desktop.launch()
+            throw CLIError.failed("shared history could not be changed: \(error.localizedDescription)")
+        }
+        try desktop.launch()
+        let on = manager.sharedHistoryEnabled
+        reportSharedHistory(on, backup: backup, action == "relink" ? "Shared history is relinked to the account in use."
+            : "Shared history is \(on ? "on" : "off")." + (backup.map { " The sessions were backed up to \($0.path)." } ?? ""))
+    }
+
+    private func reportSharedHistory(_ on: Bool, backup: URL?, _ text: String) {
+        if json {
+            return emit(["provider": Provider.claude.rawValue, "sharedHistory": on,
+                         "backup": orNull(backup?.path)] as [String: Any])
+        }
+        context.output(text)
+    }
+
     /// `new claude|claude-cli <name>`: an empty profile that logs in on first use.
     func newProfile(_ provider: Provider, name: String) throws {
         switch provider {

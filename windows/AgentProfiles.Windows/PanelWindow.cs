@@ -226,7 +226,25 @@ public sealed class PanelWindow : Window
         if (others.Count > 0)
             content.Children.Add(Accounts(others.Select(profile => (profile.Name, profile.Name,
                 profile.Usage?.Session?.Left, profile.Usage?.Weekly?.Left)), "claude"));
+        if (state.SharedHistoryNeedsRelink) content.Children.Add(RelinkHint());
         if (state.Lists?.ClaudeCode is { Count: > 0 } code) content.Children.Add(ClaudeCodePicker(code));
+    }
+
+    /// <summary>After a profile's first sign-in its sessions sit apart from the
+    /// shared list until a relink, which needs Claude closed for a moment.</summary>
+    UIElement RelinkHint()
+    {
+        var panel = new StackPanel();
+        panel.Children.Add(Secondary(L10n.Tr("The shared session list isn't joined to this account yet. Claude closes and opens again."), 11));
+        var button = ActionButton(L10n.Tr("Join the shared list"), async () =>
+            Report(await state.PerformAsync(L10n.Tr("Joining the shared session list"), "shared-history", "relink"),
+                   L10n.Tr("Shared session history")));
+        button.IsEnabled = state.Busy is null;
+        button.Margin = new Thickness(0, 6, 0, 0);
+        panel.Children.Add(button);
+        var card = Card(panel, padding: 10);
+        if (card is FrameworkElement element) element.Margin = new Thickness(0, 10, 0, 0);
+        return card;
     }
 
     UIElement ClaudeCodePicker(List<NamedProfile> profiles)

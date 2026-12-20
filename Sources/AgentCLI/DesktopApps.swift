@@ -17,37 +17,61 @@ public protocol DesktopAppControl: Sendable {
 public final class WindowsClaudeDesktop: DesktopAppControl {
     /// Where the running app was started from, to start the same one again.
     private let lastPath = LockedValue<String?>(nil)
+    /// Whether quit() stopped the Cowork service, for launch() to start it again.
+    private let serviceStopped = LockedValue(false)
 
     public init() {}
+
+    /// Claude Desktop's Cowork service (MSIX installs).
+    static let service = "CoworkVMService"
 
     static let filter = #"Where-Object { $_.Path -and ($_.Path -like '*\AnthropicClaude\*' -or $_.Path -like '*\WindowsApps\*Claude*') }"#
 
     public func quit() async throws -> Bool {
         let script = """
             $ErrorActionPreference = 'SilentlyContinue'
+            $state = 'none'
             $p = @(Get-Process -Name claude | \(Self.filter))
-            if ($p.Count -eq 0) { 'none'; exit }
-            $p[0].Path
-            $p | ForEach-Object { [void]$_.CloseMainWindow() }
-            $deadline = (Get-Date).AddSeconds(6)
-            while ((Get-Date) -lt $deadline -and @($p | Where-Object { -not $_.HasExited }).Count -gt 0) {
-                Start-Sleep -Milliseconds 250
+            if ($p.Count -gt 0) {
+                $p[0].Path
+                $p | ForEach-Object { [void]$_.CloseMainWindow() }
+                $deadline = (Get-Date).AddSeconds(6)
+                while ((Get-Date) -lt $deadline -and @($p | Where-Object { -not $_.HasExited }).Count -gt 0) {
+                    Start-Sleep -Milliseconds 250
+                }
+                # Closing the window can leave it in the notification area; then it is ended.
+                $p | Where-Object { -not $_.HasExited } | Stop-Process -Force
+                Start-Sleep -Milliseconds 800
+                $state = if (@(Get-Process -Name claude | \(Self.filter)).Count -eq 0) { 'quit' } else { 'running' }
             }
-            # Closing the window can leave it in the notification area; then it is ended.
-            $p | Where-Object { -not $_.HasExited } | Stop-Process -Force
-            Start-Sleep -Milliseconds 800
-            if (@(Get-Process -Name claude | \(Self.filter)).Count -eq 0) { 'quit' } else { 'running' }
+            if ($state -ne 'running') {
+                # Claude's Cowork service keeps files in Claude's data folder open even
+                # with Claude closed, and Windows can't move a folder with an open file.
+                # Every signed-in user may stop and start it; launch() starts it again.
+                $s = Get-Service -Name \(Self.service)
+                if ($s -and $s.Status -ne 'Stopped') {
+                    Stop-Service -Name \(Self.service) -Force
+                    $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+                    'service-stopped'
+                }
+            }
+            $state
             """
         let lines = try PowerShell.run(script).split(whereSeparator: \.isNewline).map(String.init)
-        guard lines.first != "none" else { return true }
-        if let path = lines.first, path.lowercased().hasSuffix(".exe") { lastPath.withLock { $0 = path } }
-        return lines.last == "quit"
+        if let path = lines.first(where: { $0.lowercased().hasSuffix(".exe") }) { lastPath.withLock { $0 = path } }
+        if lines.contains("service-stopped") { serviceStopped.withLock { $0 = true } }
+        return lines.last == "quit" || lines.last == "none"
     }
 
     public func launch() throws {
         let known = lastPath.withLock { $0 }.map(PowerShell.quoted) ?? "$null"
+        let startService = serviceStopped.withLock { stopped in
+            defer { stopped = false }
+            return stopped
+        }
         _ = try PowerShell.run("""
             $ErrorActionPreference = 'SilentlyContinue'
+            if ($\(startService ? "true" : "false")) { Start-Service -Name \(Self.service) }
             $path = \(known)
             if (-not $path) {
                 $stub = Join-Path $env:LOCALAPPDATA 'AnthropicClaude\\claude.exe'

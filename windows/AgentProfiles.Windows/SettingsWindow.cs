@@ -81,6 +81,13 @@ public sealed class SettingsWindow : Window
             Note(L10n.Tr("Profiles: {0}", string.Join(", ", claudeProfiles.Select(profile =>
                 profile.Active ? L10n.Tr("{0} (in use)", L10n.Latin(profile.Name)) : L10n.Latin(profile.Name)))));
             NameAction(L10n.Tr("New profile"), "", L10n.Tr("Create"), name => state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude", name));
+            Check(L10n.Tr("Shared session history"), state.SharedHistory, async on =>
+            {
+                var failure = await state.PerformAsync(on ? L10n.Tr("Turning shared history on") : L10n.Tr("Turning shared history off"),
+                                                       "shared-history", on ? "on" : "off");
+                if (failure is not null) Failed?.Invoke(L10n.Tr("{0} failed", L10n.Tr("Shared session history")), failure);
+            });
+            Note(L10n.Tr("One list of Claude Code and Cowork sessions in Claude Desktop for every profile. Claude closes and opens again; the sessions are backed up first."));
         }
 
         Section("Claude Code");

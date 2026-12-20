@@ -54,3 +54,10 @@ public sealed record CostPeriod(CostAmount Total, CostAmount Claude, CostAmount 
 public sealed record CostReport(CostPeriod Today, CostPeriod Yesterday, CostPeriod Last30Days, List<string>? UnpricedModels);
 
 public sealed record ShimSetup(string Shim, string PathCommand);
+
+/// <summary>Claude Desktop's part of <c>status</c>: shared history, and whether
+/// the account in use owns the shared list ("master") or needs a relink
+/// ("linked", "detached").</summary>
+public sealed record ClaudeStatus(string? Profile, bool SharedHistory, string? SharedHistoryState);
+
+public sealed record StatusReport(ClaudeStatus? Claude);

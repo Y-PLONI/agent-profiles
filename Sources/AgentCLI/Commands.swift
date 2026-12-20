@@ -25,7 +25,10 @@ struct Commands {
         if json {
             return emit([
                 "claude": ["profile": orNull(desktop), "usage": orNull(usage?.json),
-                           "provider": orNull(provider.map(\.jsonID))] as [String: Any],
+                           "provider": orNull(provider.map(\.jsonID)),
+                           "sharedHistory": claude.sharedHistoryEnabled,
+                           // master: the list is whole; linked/detached: it needs a relink
+                           "sharedHistoryState": sharedHistoryState] as [String: Any],
                 // null is the default account, the plain ~/.claude
                 "claudeCode": ["profile": orNull(code)] as [String: Any],
                 "codex": ["signedIn": account.signedIn, "account": orNull(account.report?.json)] as [String: Any],
@@ -38,6 +41,15 @@ struct Commands {
             row(.claudeCLI, code ?? "default"),
             row(.codex, account.text),
         ].joined(separator: "\n"))
+    }
+
+    var sharedHistoryState: String {
+        switch claude.liveOrgState() {
+        case .unknown: "unknown"
+        case .master: "master"
+        case .linked: "linked"
+        case .detached: "detached"
+        }
     }
 
     /// The live Codex login, by the saved account it matches.

@@ -108,6 +108,13 @@ public static class HebrewStrings
         ["Claude Code setup failed"] = "ההגדרה של Claude Code נכשלה",
         ["Codex sign-in could not start"] = "לא ניתן להתחיל את ההתחברות ל־Codex",
         ["{0} failed"] = "{0}: הפעולה נכשלה",
+        ["Shared session history"] = "היסטוריית סשנים משותפת",
+        ["Turning shared history on"] = "מפעיל היסטוריית סשנים משותפת",
+        ["Turning shared history off"] = "מכבה היסטוריית סשנים משותפת",
+        ["One list of Claude Code and Cowork sessions in Claude Desktop for every profile. Claude closes and opens again; the sessions are backed up first."] = "רשימה אחת של סשנים מ־Claude Code ומ־Cowork ב־Claude Desktop, משותפת לכל הפרופילים. Claude ייסגר וייפתח מחדש, ולפני כן יישמר גיבוי של הסשנים.",
+        ["The shared session list isn't joined to this account yet. Claude closes and opens again."] = "רשימת הסשנים המשותפת עדיין לא מחוברת לחשבון הזה. Claude ייסגר וייפתח מחדש.",
+        ["Join the shared list"] = "חיבור לרשימה המשותפת",
+        ["Joining the shared session list"] = "מחבר לרשימת הסשנים המשותפת",
 
         // Titles the engine reports in English, translated when they are shown
         ["Credits"] = "נקודות זכות",

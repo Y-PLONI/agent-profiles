@@ -125,6 +125,8 @@ public enum CLI {
             case ("login", 2...3):
                 guard try provider(words[1]) == .codex else { throw CLIError.usage("only codex signs in here: login codex [name]") }
                 try await commands.loginCodex(name: words.dropFirst(2).first)
+            case ("shared-history", 2): try await commands.sharedHistory(words[1])
+            case ("shared-history", _): throw CLIError.usage("shared-history takes on, off or relink")
             case ("setup", _), ("new", _), ("save", _):
                 throw CLIError.usage("\(words[0]) takes a provider and a name, e.g. \(words[0]) claude work")
             case ("cost", 1): await commands.cost()
@@ -192,6 +194,10 @@ public enum CLI {
 
       setup claude <name>       the Claude Desktop login in use becomes profile <name>
                                 (Windows; on macOS the app sets profiles up)
+      shared-history on|off|relink
+                                one list of Claude Code and Cowork sessions in Claude
+                                Desktop for every profile (Windows; closes and reopens
+                                Claude); relink after a profile's first sign-in
       setup claude-cli          install the claude shim that picks the Claude Code
                                 profile, and say how to put it on PATH
       new claude|claude-cli <name>

@@ -17,6 +17,7 @@ public sealed class AppState
     public Settings Settings { get; } = Settings.Load();
 
     public ProfileLists? Lists { get; private set; }
+    public StatusReport? Status { get; private set; }
     public UsageReport? Usage { get; private set; }
     public List<SavedCodexUsage> SavedCodex { get; private set; } = [];
     public List<ProviderUsage> Providers { get; private set; } = [];
@@ -54,6 +55,14 @@ public sealed class AppState
 
     public ClaudeProfileUsage? ActiveClaude => Usage?.Claude?.FirstOrDefault(profile => profile.Active);
 
+    public bool SharedHistory => Status?.Claude?.SharedHistory == true;
+
+    /// <summary>Shared history is on, but the account in use doesn't own the
+    /// shared list yet (its first sign-in, say): until a relink, Claude shows
+    /// it only part of the list, or can't save new sessions to it.</summary>
+    public bool SharedHistoryNeedsRelink =>
+        SharedHistory && Status?.Claude?.SharedHistoryState is "linked" or "detached";
+
     /// <summary>The icon's two bars, as shares left: session (top) and weekly (bottom).</summary>
     public (double? Session, double? Weekly) Headline(string id) => id switch
     {
@@ -82,6 +91,7 @@ public sealed class AppState
             if (force || now - listsAt >= TimeSpan.FromMinutes(1))
             {
                 await Read("lists", async () => Lists = await Engine.RunAsync<ProfileLists>("list"));
+                await Read("status", async () => Status = await Engine.RunAsync<StatusReport>("status"));
                 listsAt = now;
             }
             var allCodex = force || now - savedCodexAt >= TimeSpan.FromMinutes(10);

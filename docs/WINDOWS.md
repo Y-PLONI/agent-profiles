@@ -21,13 +21,14 @@ never write the same store at once.
 
 | Command | Gives |
 | --- | --- |
-| `status --json` | The active Claude Desktop profile, the Claude Code profile and the Codex account. |
+| `status --json` | The active Claude Desktop profile and its shared-history state, the Claude Code profile and the Codex account. |
 | `list --json` | The saved profiles and accounts. |
 | `usage --json [--all-codex] [--record]` | Claude usage from each profile's cache, and Codex usage. Codex is the active account, or every saved account with `--all-codex`. A failing part is reported as an error inside its own section; the command does not fail as a whole. With `--record`, the readings are appended to `usage-history.jsonl`. |
 | `providers --json [usage] [id …]` | Extra providers (Gemini, Antigravity, Copilot, …): signed in or not, and their usage. |
 | `cost --json` | Estimated cost today, yesterday and over 30 days. |
 | `history --json` | Peaks and readings over the last days. |
 | `switch … --json` | Switches Claude Desktop, Claude Code or Codex. On Windows the engine does it itself, since there is no Mac app to hand it to. |
+| `shared-history on\|off\|relink --json` | Turns shared session history on or off for Claude Desktop, or relinks it to the account in use. Closes and reopens Claude. |
 
 With `--json`, a failure prints `{"error": "…"}` to stdout and exits 1.
 
@@ -69,10 +70,32 @@ Found on a real install (Claude 19.39161.4.0, MSIX, December 2026):
   `claude_pzs8sxrjxfjjc`, with a README beside it. Earlier MSIX builds kept it
   virtualized in `%LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\Claude`;
   Claude leaves only a `.user-data-left…` marker there once it has moved out.
-  Neither is `%APPDATA%\Claude`, so the `Claude` link that profiles switch
-  does not reach it. `ProfileManager.externalDataDirs()` finds these folders,
-  and the active profile reads its usage from them as well (unless the
-  folder is plainly signed in to another organization).
+  Neither is `%APPDATA%\Claude`, which Claude reads only when there is no
+  `Claude-Data` (a Squirrel install). `ProfileManager.claudeDir` is that folder.
+- **Profiles.** They live in `Claude-Data\Claude-Profiles`, and the data
+  folder becomes a junction to the active one, as on macOS. Why there:
+  - The package's manifest exempts only `Claude-Data` (and `Claude-3p`) from
+    file-write virtualization. A profile anywhere else, `%APPDATA%` included,
+    could get the package's writes diverted into its private copy.
+  - Claude accepts a link at its data folder: its start-up check treats a
+    junction to a local folder as a moved folder (`already_moved_behind_link`).
+    A folder that is not a family name (`[a-z0-9.-]+_[a-z0-9]+`) is not one
+    of Claude's, so `Claude-Profiles` beside it is left alone.
+  - Setup moves the folder by a rename on the same volume, never a copy
+    (`DirectoryLink.moveFolder`): it can be many gigabytes.
+  - Setup also drops the older layout's `%APPDATA%\Claude` junction, with its
+    profile folder only when that is empty.
+- **Cowork service.** `CoworkVMService` keeps files in
+  `local-agent-mode-sessions` open even with Claude closed, and Windows can't
+  rename or move a folder with an open file inside. So `quit()` stops the
+  service (every signed-in user may stop and start it) and `launch()` starts
+  it again.
+- **Shared history.** `shared-history on|off|relink` merges, splits or
+  relinks the session lists, with Claude closed. `status` reports
+  `sharedHistoryState`: `linked` or `detached` means the account in use does
+  not own the shared list yet (after its first sign-in), and the tray offers
+  a relink. The Mac app relinks whenever Claude quits; the tray does it on a
+  switch, or when asked.
 - **Cache format.** `Cache\Cache_Data` is Chromium's SQL disk cache: an
   `index` file (`SQLCacheWal3`) and SQLite shards `sqldb0`, `sqldb1`, … in
   WAL mode, not the simple cache's `*_0` files. `SQLCacheReader` reads it.
@@ -85,10 +108,9 @@ Found on a real install (Claude 19.39161.4.0, MSIX, December 2026):
 
 ## Open questions
 
-- Switching Claude Desktop profiles cannot work on an install that uses
-  `Claude-Data`: the `Claude` link in `%APPDATA%` is not where Claude looks.
-  Switching there would mean linking `Claude-Data\<package>` itself, which
-  Claude's README asks not to move.
+- Switching was checked against Claude 19.39161.4.0's code and in tests with
+  a fake home; Claude itself signing in to a second profile behind the link
+  is to be confirmed on a real install.
 - Antigravity's sign-in on Windows is probably in Credential Manager (go-keyring).
   It is not read yet.
 - Cursor, OpenCode and Kiro need SQLite, which the Windows Swift build may not
