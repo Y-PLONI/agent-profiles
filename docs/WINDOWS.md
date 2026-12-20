@@ -56,7 +56,7 @@ With `--json`, a failure prints `{"error": "…"}` to stdout and exits 1.
    - Codex sign-in: in a console window, with file credential storage.
 3. **Tray app.**
    - Tray icon: two bars (session, weekly); the tooltip carries the numbers.
-   - Panel by the tray, laid out like the Mac's: a cost ring with the 30-day chart and the costliest models, provider tabs with their logos (and All, once More Providers are on), usage cards with pace and status-page incidents, accounts to switch to, an action row (Copy Image puts the card on the clipboard with email addresses masked) and a footer.
+   - Panel by the tray, laid out like the Mac's: a cost ring with the 30-day chart and the costliest models, provider tabs with their logos (and All, once More Providers are on), usage cards with pace and status-page incidents (each can be hidden until it is resolved, or all turned off in Settings), accounts to switch to, an action row (Copy Image puts the card on the clipboard with email addresses masked) and a footer.
    - Settings window, toasts and launch at sign-in.
 4. **Shipping.**
    - CI builds the engine (release) with its Swift runtime DLLs and `dotnet publish`es the tray. The result is one zip artifact to test.

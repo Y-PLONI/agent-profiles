@@ -30,6 +30,7 @@ public static class Glyphs
     public const char ChevronDown = '\uE70D';
     public const char Check = '\uE73E';
     public const char Terminal = '\uE756';
+    public const char Close = '\uE711';
 }
 
 /// <summary>The panel's building blocks, drawn the way the Mac panel draws them.</summary>
@@ -153,7 +154,8 @@ public static class PanelParts
     }
 
     /// <summary>A notice on a faint wash of its color: switching, sign-in, errors, incidents.</summary>
-    public static Border Notice(char glyph, string text, Brush color, string? link = null, string? linkTitle = null, string? heading = null)
+    public static Border Notice(char glyph, string text, Brush color, string? link = null, string? linkTitle = null,
+                                string? heading = null, Action? dismiss = null, string? dismissTip = null)
     {
         var row = new DockPanel();
         var icon = Glyph(glyph, 12, color);
@@ -161,6 +163,14 @@ public static class PanelParts
         icon.Margin = new Thickness(0, 1, 6, 0);
         DockPanel.SetDock(icon, Dock.Left);
         row.Children.Add(icon);
+        if (dismiss is not null)
+        {
+            var close = Clickable(Glyph(Glyphs.Close, 9, color), dismiss, dismissTip, radius: 4, padding: new Thickness(3));
+            close.VerticalAlignment = VerticalAlignment.Top;
+            close.Margin = new Thickness(6, -1, -4, 0);
+            DockPanel.SetDock(close, Dock.Right);
+            row.Children.Add(close);
+        }
         if (link is not null)
         {
             var open = Label(linkTitle ?? link, 11, FontWeights.SemiBold, color);

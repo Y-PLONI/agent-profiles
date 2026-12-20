@@ -59,6 +59,13 @@ public sealed class SettingsWindow : Window
         tray.Add(SwitchRow(L10n.Tr("Show used instead of left"),
             L10n.Tr("The panel, the icon's bars and its tooltip show how much is used."),
             state.Settings.ShowUsed, on => Change(() => state.Settings.ShowUsed = on)));
+        tray.Add(SwitchRow(L10n.Tr("Show provider status incidents"),
+            L10n.Tr("From each provider's public status page. Hide one with its ✕ until it is resolved."),
+            state.Settings.ShowIncidents, on => Change(() =>
+            {
+                state.Settings.ShowIncidents = on;
+                _ = state.RefreshIncidentsAsync();
+            })));
         tray.Close();
 
         // More Providers

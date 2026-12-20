@@ -30,6 +30,10 @@ public sealed class Settings
     public bool CostHistoryShown { get; set; }
     /// <summary>"system" (Windows' display language), "en" or "he". Takes effect on the next start.</summary>
     public string Language { get; set; } = "system";
+    /// <summary>Incidents from the providers' public status pages show in the panel.</summary>
+    public bool ShowIncidents { get; set; } = true;
+    /// <summary>Incidents hidden from the panel ("provider\ntitle"), kept while they are open.</summary>
+    public List<string> HiddenIncidents { get; set; } = [];
 
     static string FilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentProfiles",

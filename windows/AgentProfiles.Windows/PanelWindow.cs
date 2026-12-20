@@ -381,7 +381,9 @@ public sealed class PanelWindow : Window
         {
             var notice = PanelParts.Notice(Glyphs.Bolt, incident.Title, incident.Major ? Theme.Red : Theme.Warning,
                                            interactive ? incident.Url : null, L10n.Tr("Status"),
-                                           L10n.Tr("Reported problem at {0}, from its status page:", card.Name));
+                                           L10n.Tr("Reported problem at {0}, from its status page:", card.Name),
+                                           interactive ? () => state.HideIncident(incident) : null,
+                                           L10n.Tr("Hide until it is resolved"));
             notice.Margin = new Thickness(0, 10, 0, 0);
             panel.Children.Add(notice);
         }

@@ -82,7 +82,37 @@ public sealed class AppState
             : (null, null),
     };
 
-    public Incident? IncidentFor(string id) => Incidents.FirstOrDefault(incident => incident.Id == id);
+    /// <summary>The open incident the panel shows for a provider: none when incidents are off or this one is hidden.</summary>
+    public Incident? IncidentFor(string id) => Settings.ShowIncidents
+        ? Incidents.FirstOrDefault(incident => incident.Id == id && !Settings.HiddenIncidents.Contains(Key(incident)))
+        : null;
+
+    /// <summary>Hides an incident until it closes; a new one for the same provider shows again.</summary>
+    public void HideIncident(Incident incident)
+    {
+        if (!Settings.HiddenIncidents.Contains(Key(incident))) Settings.HiddenIncidents.Add(Key(incident));
+        SettingsChanged();
+    }
+
+    static string Key(Incident incident) => incident.Id + "\n" + incident.Title;
+
+    /// <summary>Reads the status pages now (incidents turned on in Settings).</summary>
+    public async Task RefreshIncidentsAsync()
+    {
+        if (!Settings.ShowIncidents)
+        {
+            Incidents = [];
+            return;
+        }
+        await Read("incidents", async () =>
+        {
+            Incidents = await Engine.RunAsync<List<Incident>>(["providers", "status", "claude", "codex", .. Settings.EnabledProviders]);
+            // Forget hidden incidents that have closed, so the list doesn't grow.
+            var open = Incidents.Select(Key).ToHashSet();
+            if (Settings.HiddenIncidents.RemoveAll(key => !open.Contains(key)) > 0) Settings.Save();
+        });
+        incidentsAt = DateTime.UtcNow;
+    }
 
     public string Title(string id) => id switch
     {
@@ -140,11 +170,7 @@ public sealed class AppState
                 costAt = now;
             }
             if (force || now - incidentsAt >= TimeSpan.FromMinutes(5))
-            {
-                await Read("incidents", async () => Incidents = await Engine.RunAsync<List<Incident>>(
-                    ["providers", "status", "claude", "codex", .. Settings.EnabledProviders]));
-                incidentsAt = now;
-            }
+                await RefreshIncidentsAsync();
         }
         finally
         {
