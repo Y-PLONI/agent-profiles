@@ -4,13 +4,33 @@ The tray app (`AgentProfiles.exe`, C# / WPF) and the engine (`agent-profiles.exe
 the Swift CLI) ship side by side in one folder. The design, and what is still
 open, is in [docs/WINDOWS.md](../docs/WINDOWS.md).
 
+## Install
+
+`scripts/install-windows.ps1` installs for the current user, without admin rights:
+the files go to `%LOCALAPPDATA%\Programs\AgentProfiles`, an `agent-profiles`
+command goes on the user PATH (a small launcher in `bin\`, so the engine's DLLs
+stay off PATH), and the tray gets a Start menu shortcut and starts at sign-in.
+
+```powershell
+# From a downloaded build: the unzipped folder or the .zip itself
+.\scripts\install-windows.ps1 -From "$HOME\Downloads\AgentProfiles-Windows-x64"
+
+# From the latest GitHub release, once releases carry AgentProfiles-Windows-x64.zip
+irm https://raw.githubusercontent.com/ajipurn/agent-profiles/main/scripts/install-windows.ps1 | iex
+```
+
+Run it again with a newer build to update. `-Uninstall` removes the app, the
+command, the shortcut and the sign-in entry. `-NoStartup` skips the sign-in entry
+and `-NoLaunch` skips starting the tray. Profiles are never touched, so the
+downloaded folder can be deleted after installing.
+
 ## Try a build
 
 Every push builds `AgentProfiles-Windows-x64.zip` in GitHub Actions: workflow
 **Windows app**, artifact **AgentProfiles-Windows-x64**.
 
-1. Download the zip and unzip it to a folder of your own, for example
-   `%LOCALAPPDATA%\Programs\Agent Profiles`.
+1. Download the zip and install it with the script above, or unzip it to a
+   folder of your own.
 2. Run `AgentProfiles.exe`. Its icon appears in the notification area.
 3. Click the icon for the panel. Right-click it for Settings and Quit.
 
