@@ -37,6 +37,7 @@ public sealed class PanelWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = true;
+        Rtl.Apply(this);
         Width = PanelWidth + 24;
         SizeToContent = SizeToContent.Height;
         Content = new Border
@@ -74,11 +75,17 @@ public sealed class PanelWindow : Window
         _ = state.RefreshAsync();
     }
 
-    /// <summary>By the notification area: bottom right, or top right with the taskbar on top.</summary>
+    /// <summary>
+    /// By the notification area: at the right end of the screen, or at the left end on a
+    /// right-to-left Windows, where the taskbar keeps it. Above the taskbar, or below it when it is on top.
+    /// </summary>
     void Place()
     {
         var area = SystemParameters.WorkArea;
-        Left = area.Right - ActualWidth;
+        var right = area.Right - ActualWidth;
+        Left = Taskbar.NotificationAreaCenter(this) is { } middle
+            ? Math.Max(area.Left, Math.Min(right, middle - ActualWidth / 2))
+            : right;
         Top = area.Top > 0 ? area.Top : area.Bottom - ActualHeight;
     }
 
@@ -103,9 +110,9 @@ public sealed class PanelWindow : Window
     {
         var panel = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        header.Children.Add(Label("Cost", 14, FontWeights.SemiBold));
+        header.Children.Add(Label(L10n.Tr("Cost"), 14, FontWeights.SemiBold));
         var periods = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var (key, title) in new[] { ("today", "Today"), ("yesterday", "Yesterday"), ("last30Days", "30 Days") })
+        foreach (var (key, title) in new[] { ("today", L10n.Tr("Today")), ("yesterday", L10n.Tr("Yesterday")), ("last30Days", L10n.Tr("30 Days")) })
         {
             var button = Chip(title, key == costPeriod, () => { costPeriod = key; Build(); });
             periods.Children.Add(button);
@@ -116,7 +123,7 @@ public sealed class PanelWindow : Window
 
         if (state.Cost is not { } cost)
         {
-            panel.Children.Add(Secondary(state.Errors.GetValueOrDefault("cost") ?? "Adding up local logs…"));
+            panel.Children.Add(Secondary(state.Errors.GetValueOrDefault("cost") ?? L10n.Tr("Adding up local logs…")));
             return Card(panel);
         }
         var period = costPeriod switch { "yesterday" => cost.Yesterday, "last30Days" => cost.Last30Days, _ => cost.Today };
@@ -124,8 +131,8 @@ public sealed class PanelWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
         var total = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        total.Children.Add(Label(Format.Dollars(period.Total.Dollars), 24, FontWeights.SemiBold));
-        total.Children.Add(Secondary("est."));
+        total.Children.Add(Rtl.Ltr(Label(Format.Dollars(period.Total.Dollars), 24, FontWeights.SemiBold)));
+        total.Children.Add(Secondary(L10n.Tr("est.")));
         row.Children.Add(total);
         var split = new StackPanel();
         split.Children.Add(CostLine("Claude", period.Claude, "#D97757"));
@@ -143,7 +150,7 @@ public sealed class PanelWindow : Window
         var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = Theme.Hex(hex), Margin = new Thickness(0, 0, 8, 0) };
         DockPanel.SetDock(dot, Dock.Left);
         line.Children.Add(dot);
-        var value = Label(Format.Dollars(amount.Dollars), 13, FontWeights.SemiBold);
+        var value = Rtl.Ltr(Label(Format.Dollars(amount.Dollars), 13, FontWeights.SemiBold));
         DockPanel.SetDock(value, Dock.Right);
         line.Children.Add(value);
         var text = new StackPanel();
@@ -170,7 +177,7 @@ public sealed class PanelWindow : Window
             stack.Children.Add(new TextBlock
             {
                 Text = Format.Percent(left), FontSize = 11, Foreground = Theme.Level(left),
-                HorizontalAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight,
             });
             var tab = new Border
             {
@@ -193,24 +200,26 @@ public sealed class PanelWindow : Window
         if (state.Usage?.Claude is not { Count: > 0 })
         {
             limits.Children.Add(Secondary(state.Errors.GetValueOrDefault("usage")
-                ?? "No Claude Desktop profiles yet. Set them up in Settings."));
+                ?? L10n.Tr("No Claude Desktop profiles yet. Set them up in Settings.")));
         }
         else if (active?.Usage is not { } usage)
         {
-            limits.Children.Add(Secondary("No usage seen yet. Claude Desktop shows it once it has checked its limits."));
+            limits.Children.Add(Secondary(L10n.Tr("No usage seen yet. Claude Desktop shows it once it has checked its limits.")));
         }
         else
         {
-            AddLimit(limits, "Session", usage.Session);
-            AddLimit(limits, "Weekly", usage.Weekly);
-            foreach (var scoped in usage.Scoped ?? []) AddLimit(limits, scoped.Name ?? "Model", scoped);
+            AddLimit(limits, L10n.Tr("Session"), usage.Session);
+            AddLimit(limits, L10n.Tr("Weekly"), usage.Weekly);
+            foreach (var scoped in usage.Scoped ?? []) AddLimit(limits, scoped.Name ?? L10n.Tr("Model"), scoped);
             if (usage.ExtraUsage is { } extra)
             {
-                var spent = $"{extra.Used:0.00} {extra.Currency}" + (extra.Limit is { } cap ? $" of {cap:0.00}" : "");
-                limits.Children.Add(Detail("Extra usage", spent));
+                var spent = extra.Limit is { } cap
+                    ? L10n.Tr("{0:0.00} {1} of {2:0.00}", extra.Used, extra.Currency, cap)
+                    : $"{extra.Used.ToString("0.00", L10n.Culture)} {extra.Currency}";
+                limits.Children.Add(Detail(L10n.Tr("Extra usage"), L10n.Latin(spent)));
             }
         }
-        content.Children.Add(UsageCard("Claude", "#D97757", active?.Name, null,
+        content.Children.Add(UsageCard("Claude", "#D97757", L10n.Latin(active?.Name), null,
                                        active?.Usage is { } u ? Format.Updated(u.AsOf) : null, limits));
 
         var others = (state.Usage?.Claude ?? []).Where(profile => !profile.Active).ToList();
@@ -227,14 +236,14 @@ public sealed class PanelWindow : Window
         var picker = new ComboBox { MinWidth = 140, HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var profile in profiles)
         {
-            picker.Items.Add(new ComboBoxItem { Content = profile.Name ?? "Default", Tag = profile.Name ?? "default" });
+            picker.Items.Add(new ComboBoxItem { Content = profile.Name is { } name ? L10n.Latin(name) : L10n.Tr("Default"), Tag = profile.Name ?? "default" });
             if (profile.Active) picker.SelectedIndex = picker.Items.Count - 1;
         }
         picker.SelectionChanged += async (_, _) =>
         {
             if (picker.SelectedItem is ComboBoxItem { Tag: string name }
                 && profiles.FirstOrDefault(profile => profile.Active)?.Name != (name == "default" ? null : name))
-                Report(await state.PerformAsync("Switching Claude Code", "switch", "claude-cli", name), "Claude Code");
+                Report(await state.PerformAsync(L10n.Tr("Switching Claude Code"), "switch", "claude-cli", name), "Claude Code");
         };
         DockPanel.SetDock(picker, Dock.Right);
         row.Children.Insert(0, picker);
@@ -249,7 +258,7 @@ public sealed class PanelWindow : Window
         var limits = new StackPanel();
         if (codex is null)
         {
-            limits.Children.Add(Secondary(state.Errors.GetValueOrDefault("usage") ?? "Loading usage…"));
+            limits.Children.Add(Secondary(state.Errors.GetValueOrDefault("usage") ?? L10n.Tr("Loading usage…")));
         }
         else if (codex.Error is { } error)
         {
@@ -257,11 +266,11 @@ public sealed class PanelWindow : Window
         }
         else
         {
-            AddLimit(limits, "Session", codex.Session);
-            AddLimit(limits, "Weekly", codex.Weekly);
-            foreach (var extra in codex.Additional ?? []) AddLimit(limits, extra.Name ?? "Model", extra);
+            AddLimit(limits, L10n.Tr("Session"), codex.Session);
+            AddLimit(limits, L10n.Tr("Weekly"), codex.Weekly);
+            foreach (var extra in codex.Additional ?? []) AddLimit(limits, extra.Name ?? L10n.Tr("Model"), extra);
         }
-        content.Children.Add(UsageCard("Codex", "#4C6EF5", codex?.Account?.Name ?? codex?.Account?.Email, codex?.Plan,
+        content.Children.Add(UsageCard("Codex", "#4C6EF5", L10n.Latin(codex?.Account?.Name ?? codex?.Account?.Email), codex?.Plan,
                                        Format.Updated(codex?.FetchedAt), limits));
         var saved = state.SavedCodex;
         if (saved.Count > 0)
@@ -277,7 +286,7 @@ public sealed class PanelWindow : Window
         var limits = new StackPanel();
         if (provider is null)
         {
-            limits.Children.Add(Secondary(state.Errors.GetValueOrDefault("providers") ?? "Loading usage…"));
+            limits.Children.Add(Secondary(state.Errors.GetValueOrDefault("providers") ?? L10n.Tr("Loading usage…")));
         }
         else
         {
@@ -287,15 +296,16 @@ public sealed class PanelWindow : Window
             {
                 if (window.Group is { } heading && heading != group)
                 {
-                    limits.Children.Add(Label(heading, 13, FontWeights.SemiBold, margin: new Thickness(0, group is null ? 0 : 6, 0, 4)));
+                    limits.Children.Add(Label(L10n.Tr(heading), 13, FontWeights.SemiBold, margin: new Thickness(0, group is null ? 0 : 6, 0, 4)));
                 }
                 group = window.Group;
-                AddLimit(limits, window.Title, new UsageWindow(window.UsedPercent, window.ResetsAt), grouped: window.Group is not null);
+                // Titles come from the engine in English; known ones are translated, the rest (model names) pass through.
+                AddLimit(limits, L10n.Tr(window.Title), new UsageWindow(window.UsedPercent, window.ResetsAt), grouped: window.Group is not null);
             }
-            foreach (var detail in provider.Details ?? []) limits.Children.Add(Detail(detail.Title, detail.Value));
-            if (provider is { Error: null, Windows.Count: 0, Details.Count: 0 }) limits.Children.Add(Secondary("No usage limits reported."));
+            foreach (var detail in provider.Details ?? []) limits.Children.Add(Detail(L10n.Tr(detail.Title), detail.Value));
+            if (provider is { Error: null, Windows.Count: 0, Details.Count: 0 }) limits.Children.Add(Secondary(L10n.Tr("No usage limits reported.")));
         }
-        content.Children.Add(UsageCard(provider?.Name ?? state.Title(id), provider?.BrandHex ?? "#808080", provider?.Account,
+        content.Children.Add(UsageCard(provider?.Name ?? state.Title(id), provider?.BrandHex ?? "#808080", L10n.Latin(provider?.Account),
                                        provider?.Plan, Format.Updated(provider?.FetchedAt), limits));
     }
 
@@ -354,7 +364,7 @@ public sealed class PanelWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.Children.Add(new TextBlock
             {
-                Text = account.Title, FontSize = 12, Foreground = Theme.Text, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = L10n.Latin(account.Title), FontSize = 12, Foreground = Theme.Text, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             });
             var bars = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
@@ -363,12 +373,12 @@ public sealed class PanelWindow : Window
             Grid.SetColumn(bars, 1);
             row.Children.Add(bars);
             var target = account.Id;
-            var button = ActionButton("Switch", async () =>
+            var button = ActionButton(L10n.Tr("Switch"), async () =>
             {
                 var name = provider == "codex"
                     ? state.SavedCodex.FirstOrDefault(entry => entry.Account.Id == target)?.Account is { } codex ? codex.Email ?? codex.Name : target
                     : target;
-                Report(await state.PerformAsync($"Switching {state.Title(provider)} to {name}", "switch", provider, name),
+                Report(await state.PerformAsync(L10n.Tr("Switching {0} to {1}", state.Title(provider), L10n.Latin(name)), "switch", provider, name),
                        state.Title(provider));
             }, small: true);
             button.IsEnabled = state.Busy is null;
@@ -377,7 +387,7 @@ public sealed class PanelWindow : Window
             list.Children.Add(row);
         }
         var panel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-        panel.Children.Add(Secondary("Switch to", 11));
+        panel.Children.Add(Secondary(L10n.Tr("Switch to"), 11));
         panel.Children.Add(Card(list, padding: 10));
         return panel;
     }
@@ -385,15 +395,15 @@ public sealed class PanelWindow : Window
     UIElement Actions()
     {
         var row = new UniformGrid { Rows = 1, Margin = new Thickness(0, 12, 0, 0) };
-        row.Children.Add(ActionButton("Refresh", () => _ = state.RefreshAsync(force: true)));
-        row.Children.Add(ActionButton("Settings", () => { Hide(); OpenSettings?.Invoke(); }));
-        row.Children.Add(ActionButton("Quit", () => QuitRequested?.Invoke()));
+        row.Children.Add(ActionButton(L10n.Tr("Refresh"), () => _ = state.RefreshAsync(force: true)));
+        row.Children.Add(ActionButton(L10n.Tr("Settings"), () => { Hide(); OpenSettings?.Invoke(); }));
+        row.Children.Add(ActionButton(L10n.Tr("Quit"), () => QuitRequested?.Invoke()));
         return row;
     }
 
     void Report(string? failure, string title)
     {
-        if (failure is not null) Failed?.Invoke($"{title}: switch failed", failure);
+        if (failure is not null) Failed?.Invoke(L10n.Tr("{0}: switch failed", title), failure);
     }
 
     static Border Card(UIElement child, double padding = 12) => new()
@@ -432,6 +442,7 @@ public sealed class PanelWindow : Window
     {
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         var text = Label(value, 12, FontWeights.SemiBold);
+        if (!Rtl.HasHebrew(value)) Rtl.Ltr(text); // a price from the engine, "$3.20"
         DockPanel.SetDock(text, Dock.Right);
         row.Children.Add(text);
         row.Children.Add(Label(title, 12, FontWeights.Normal));

@@ -17,6 +17,24 @@ Every push builds `AgentProfiles-Windows-x64.zip` in GitHub Actions: workflow
 The build is not signed yet, so SmartScreen may ask once ("More info" →
 "Run anyway").
 
+## Language
+
+The tray speaks English and Hebrew. Choose **Settings → Language**, then quit and
+start the app again. **System** follows Windows' display language; English is the
+fallback. Hebrew mirrors the panel, Settings and the tray menu to right-to-left;
+account names, emails and paths keep their left-to-right order.
+
+- The text lives in the code as English sentences, `L10n.Tr("Switch to {0}", name)`,
+  and the Hebrew in `HebrewStrings.cs`. Translate a whole sentence; `{0}`, `{1}` may
+  change places. A sentence with no entry shows in English.
+- `python3 -m unittest discover -s scripts/tests -v` checks that every sentence in
+  the code has a Hebrew entry, that the placeholders agree, and that no entry is stale.
+- The tray starts the engine with `AGENT_PROFILES_LANGUAGE` set to its own language.
+  The engine's messages and provider titles are English until it ships the Mac app's
+  `AgentLocalization` catalog; the tray already translates the provider titles it knows.
+- For a one-off run in another language, set `AGENT_PROFILES_LANGUAGE=he` (or `en`) in the
+  environment; it wins over the saved choice.
+
 ## Build it yourself
 
 You need the Swift toolchain for Windows and the .NET 8 SDK:

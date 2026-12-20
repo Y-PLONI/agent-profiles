@@ -23,7 +23,8 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(AppState state)
     {
         this.state = state;
-        Title = "Agent Profiles Settings";
+        Title = L10n.Tr("Agent Profiles Settings");
+        Rtl.Apply(this);
         Width = 520;
         Height = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -38,7 +39,7 @@ public sealed class SettingsWindow : Window
     {
         content.Children.Clear();
 
-        Section("Tray icon");
+        Section(L10n.Tr("Tray icon"));
         var showFor = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var id in new[] { "claude", "codex" }.Concat(state.Settings.EnabledProviders))
         {
@@ -49,55 +50,71 @@ public sealed class SettingsWindow : Window
         {
             if (showFor.SelectedItem is ComboBoxItem { Tag: string id }) Change(() => state.Settings.ShowUsageFor = id);
         };
-        Row("Show usage for", showFor);
-        Check("Follow the active app", state.Settings.FollowActiveApp, on => Change(() => state.Settings.FollowActiveApp = on));
-        Check("Show used instead of left", state.Settings.ShowUsed, on => Change(() => state.Settings.ShowUsed = on));
-        Note("The top bar is the session window, the bottom bar the weekly one. When following the active app, " +
-             "bringing Claude, ChatGPT/Codex or Antigravity to the front switches the icon to it.");
+        Row(L10n.Tr("Show usage for"), showFor);
+        Check(L10n.Tr("Follow the active app"), state.Settings.FollowActiveApp, on => Change(() => state.Settings.FollowActiveApp = on));
+        Check(L10n.Tr("Show used instead of left"), state.Settings.ShowUsed, on => Change(() => state.Settings.ShowUsed = on));
+        Note(L10n.Tr("The top bar is the session window, the bottom bar the weekly one. When following the active app, bringing Claude, ChatGPT/Codex or Antigravity to the front switches the icon to it."));
 
-        Section("More Providers");
-        if (state.ProviderInfos.Count == 0) Note(state.Errors.GetValueOrDefault("providers") ?? "Looking for providers…");
+        Section(L10n.Tr("More Providers"));
+        if (state.ProviderInfos.Count == 0) Note(state.Errors.GetValueOrDefault("providers") ?? L10n.Tr("Looking for providers…"));
         foreach (var provider in state.ProviderInfos)
         {
             var on = state.Settings.EnabledProviders.Contains(provider.Id);
-            Check(provider.Name + (provider.SignedIn ? "" : " (not signed in)"), on, enabled => Change(() =>
+            Check(provider.SignedIn ? provider.Name : L10n.Tr("{0} (not signed in)", provider.Name), on, enabled => Change(() =>
             {
                 state.Settings.EnabledProviders.Remove(provider.Id);
                 if (enabled) state.Settings.EnabledProviders.Add(provider.Id);
             }, refreshProviders: true));
         }
-        Note("Each reads the sign-in its own app or CLI keeps on this PC, and sends it only to its own service.");
+        Note(L10n.Tr("Each reads the sign-in its own app or CLI keeps on this PC, and sends it only to its own service."));
 
         Section("Claude Desktop");
         var claudeProfiles = state.Lists?.Claude ?? [];
         if (claudeProfiles.Count == 0)
         {
-            Note("Save the Claude account signed in now as your first profile. Claude closes and opens again.");
-            NameAction("Name", "main", "Set up profiles", name =>
-                state.PerformAsync("Setting up Claude Desktop profiles", "setup", "claude", name));
+            Note(L10n.Tr("Save the Claude account signed in now as your first profile. Claude closes and opens again."));
+            NameAction(L10n.Tr("Name"), "main", L10n.Tr("Set up profiles"), name =>
+                state.PerformAsync(L10n.Tr("Setting up Claude Desktop profiles"), "setup", "claude", name));
         }
         else
         {
-            Note("Profiles: " + string.Join(", ", claudeProfiles.Select(profile => profile.Name + (profile.Active ? " (in use)" : ""))));
-            NameAction("New profile", "", "Create", name => state.PerformAsync("Creating a profile", "new", "claude", name));
+            Note(L10n.Tr("Profiles: {0}", string.Join(", ", claudeProfiles.Select(profile =>
+                profile.Active ? L10n.Tr("{0} (in use)", L10n.Latin(profile.Name)) : L10n.Latin(profile.Name)))));
+            NameAction(L10n.Tr("New profile"), "", L10n.Tr("Create"), name => state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude", name));
         }
 
         Section("Claude Code");
-        Note("Each Claude Code profile is its own config folder. A small claude.cmd placed first on your PATH picks the one chosen in the panel.");
-        var install = new Button { Content = "Install the claude profile shim", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left };
+        Note(L10n.Tr("Each Claude Code profile is its own config folder. A small claude.cmd placed first on your PATH picks the one chosen in the panel."));
+        var install = new Button { Content = L10n.Tr("Install the claude profile shim"), Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left };
         install.Click += async (_, _) => await InstallShimAsync();
         content.Children.Add(install);
-        NameAction("New Claude Code profile", "", "Create", name => state.PerformAsync("Creating a profile", "new", "claude-cli", name));
+        NameAction(L10n.Tr("New Claude Code profile"), "", L10n.Tr("Create"), name => state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude-cli", name));
 
         Section("Codex");
-        Note("Add an account: a console opens to sign in with codex login. The account in use stays saved and comes back if you cancel.");
-        var add = new Button { Content = "Add Codex account…", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left };
+        Note(L10n.Tr("Add an account: a console opens to sign in with codex login. The account in use stays saved and comes back if you cancel."));
+        var add = new Button { Content = L10n.Tr("Add Codex account…"), Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left };
         add.Click += (_, _) => AddCodexAccount();
         content.Children.Add(add);
 
-        Section("Startup");
-        Check("Launch at sign-in", Startup.IsEnabled, on => Startup.Set(on));
-        Note($"Engine: {state.Engine.Executable}");
+        Section(L10n.Tr("Language"));
+        var language = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        var chosen = L10n.Parse(state.Settings.Language);
+        foreach (var option in new[] { AppLanguage.System, AppLanguage.English, AppLanguage.Hebrew })
+        {
+            language.Items.Add(new ComboBoxItem { Content = L10n.Title(option), Tag = option });
+            if (option == chosen) language.SelectedIndex = language.Items.Count - 1;
+        }
+        language.SelectionChanged += (_, _) =>
+        {
+            if (language.SelectedItem is ComboBoxItem { Tag: AppLanguage option })
+                Change(() => state.Settings.Language = L10n.Code(option));
+        };
+        Row(L10n.Tr("Language"), language);
+        Note(L10n.Tr("Language changes take effect after restarting Agent Profiles."));
+
+        Section(L10n.Tr("Startup"));
+        Check(L10n.Tr("Launch at sign-in"), Startup.IsEnabled, on => Startup.Set(on));
+        Note(L10n.Tr("Engine: {0}", L10n.Latin(state.Engine.Executable)));
     }
 
     async System.Threading.Tasks.Task InstallShimAsync()
@@ -108,17 +125,18 @@ public sealed class SettingsWindow : Window
             var folder = Path.GetDirectoryName(setup.Shim)!;
             if (UserPath.StartsWith(folder))
             {
-                MessageBox.Show(this, "The claude profile shim is installed and first on your PATH.", "Claude Code");
+                Rtl.Show(this, L10n.Tr("The claude profile shim is installed and first on your PATH."), "Claude Code");
                 return;
             }
-            var answer = MessageBox.Show(this,
-                $"Installed {setup.Shim}.\n\nPut its folder first on your PATH now? Terminals opened afterwards use it.",
+            var answer = Rtl.Show(this,
+                L10n.Tr("Installed {0}.", L10n.Latin(setup.Shim)) + "\n\n"
+                + L10n.Tr("Put its folder first on your PATH now? Terminals opened afterwards use it."),
                 "Claude Code", MessageBoxButton.YesNo);
             if (answer == MessageBoxResult.Yes) UserPath.Prepend(folder);
         }
         catch (EngineException exception)
         {
-            Failed?.Invoke("Claude Code setup failed", exception.Message);
+            Failed?.Invoke(L10n.Tr("Claude Code setup failed"), exception.Message);
         }
     }
 
@@ -137,7 +155,7 @@ public sealed class SettingsWindow : Window
         }
         catch (System.ComponentModel.Win32Exception exception)
         {
-            Failed?.Invoke("Codex sign-in could not start", exception.Message);
+            Failed?.Invoke(L10n.Tr("Codex sign-in could not start"), exception.Message);
         }
     }
 
@@ -157,7 +175,7 @@ public sealed class SettingsWindow : Window
         {
             var name = box.Text.Trim();
             if (name.Length == 0) return;
-            if (await perform(name) is { } failure) Failed?.Invoke(label + " failed", failure);
+            if (await perform(name) is { } failure) Failed?.Invoke(L10n.Tr("{0} failed", label), failure);
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(box);

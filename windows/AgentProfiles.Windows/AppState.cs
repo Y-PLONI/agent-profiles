@@ -140,7 +140,7 @@ public sealed class AppState
     /// </summary>
     public async Task<string?> PerformAsync(string busy, params string[] arguments)
     {
-        if (Busy is not null) return "Agent Profiles is still busy with the last change.";
+        if (Busy is not null) return L10n.Tr("Agent Profiles is still busy with the last change.");
         Busy = busy;
         Changed?.Invoke();
         string? failure = null;

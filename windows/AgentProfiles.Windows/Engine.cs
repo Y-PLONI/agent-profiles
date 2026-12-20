@@ -32,7 +32,7 @@ public sealed class Engine
     {
         var output = await RunRawAsync(arguments.Append("--json"), TimeSpan.FromSeconds(90));
         return JsonSerializer.Deserialize<T>(output, Options)
-            ?? throw new EngineException("The engine answered with nothing.");
+            ?? throw new EngineException(L10n.Tr("The engine answered with nothing."));
     }
 
     /// <summary>A command whose JSON answer isn't needed (switches, setup).</summary>
@@ -45,7 +45,7 @@ public sealed class Engine
         try
         {
             if (!File.Exists(Executable))
-                throw new EngineException($"agent-profiles.exe is missing from {Path.GetDirectoryName(Executable)}.");
+                throw new EngineException(L10n.Tr("agent-profiles.exe is missing from {0}.", L10n.Latin(Path.GetDirectoryName(Executable))));
             var start = new ProcessStartInfo(Executable)
             {
                 UseShellExecute = false,
@@ -55,8 +55,10 @@ public sealed class Engine
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
             };
+            // The engine speaks the tray's language wherever it can (its own messages, provider titles).
+            start.Environment[L10n.OverrideVariable] = L10n.Code(L10n.Language);
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
-            using var process = Process.Start(start) ?? throw new EngineException("The engine could not start.");
+            using var process = Process.Start(start) ?? throw new EngineException(L10n.Tr("The engine could not start."));
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
             using var cancel = new CancellationTokenSource(timeout);
@@ -67,11 +69,11 @@ public sealed class Engine
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                throw new EngineException("The engine took too long to answer.");
+                throw new EngineException(L10n.Tr("The engine took too long to answer."));
             }
             var text = await output;
             if (process.ExitCode != 0)
-                throw new EngineException(ErrorIn(text) ?? FirstLine(await errors) ?? $"The engine failed ({process.ExitCode}).");
+                throw new EngineException(ErrorIn(text) ?? FirstLine(await errors) ?? L10n.Tr("The engine failed ({0}).", process.ExitCode));
             return text;
         }
         finally

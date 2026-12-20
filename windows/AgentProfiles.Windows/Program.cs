@@ -16,6 +16,9 @@ public static class Program
         using var single = new Mutex(initiallyOwned: true, @"Local\AgentProfiles.Windows", out var first);
         if (!first) return;
 
+        // The language is fixed for this run, before any text or window exists.
+        L10n.Configure(Settings.Load().Language);
+        Rtl.Initialize();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var state = new AppState();
         using var tray = new TrayIcon();
@@ -41,7 +44,9 @@ public static class Program
         {
             var id = state.DisplayedId;
             var (session, weekly) = state.Headline(id);
-            var lines = $"Agent Profiles — {state.Title(id)}\nSession: {Format.Share(session, false)}\nWeekly: {Format.Share(weekly, false)}";
+            var lines = string.Join("\n", L10n.Tr("Agent Profiles — {0}", state.Title(id)),
+                                    L10n.Tr("Session: {0}", Format.Share(session, false)),
+                                    L10n.Tr("Weekly: {0}", Format.Share(weekly, false)));
             if (state.Busy is { } busy) lines = busy + "…";
             tray.Update(session, weekly, lines);
         }

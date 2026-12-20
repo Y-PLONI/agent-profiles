@@ -27,11 +27,12 @@ public sealed class TrayIcon : IDisposable
             if (e.Button == Forms.MouseButtons.Left) Clicked?.Invoke();
         };
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open", null, (_, _) => Clicked?.Invoke());
-        menu.Items.Add("Refresh", null, (_, _) => RefreshRequested?.Invoke());
-        menu.Items.Add("Settings…", null, (_, _) => OpenSettings?.Invoke());
+        menu.Items.Add(L10n.Tr("Open"), null, (_, _) => Clicked?.Invoke());
+        menu.Items.Add(L10n.Tr("Refresh"), null, (_, _) => RefreshRequested?.Invoke());
+        menu.Items.Add(L10n.Tr("Settings…"), null, (_, _) => OpenSettings?.Invoke());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit Agent Profiles", null, (_, _) => QuitRequested?.Invoke());
+        menu.Items.Add(L10n.Tr("Quit Agent Profiles"), null, (_, _) => QuitRequested?.Invoke());
+        Rtl.Apply(menu);
         icon.ContextMenuStrip = menu;
         Update(null, null, "Agent Profiles");
     }

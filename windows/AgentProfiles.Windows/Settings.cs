@@ -20,6 +20,8 @@ public sealed class Settings
     public bool FollowActiveApp { get; set; } = true;
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
+    /// <summary>"system" (Windows' display language), "en" or "he". Takes effect on the next start.</summary>
+    public string Language { get; set; } = "system";
 
     static string FilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentProfiles",
