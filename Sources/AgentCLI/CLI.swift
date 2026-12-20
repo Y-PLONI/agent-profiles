@@ -75,6 +75,7 @@ public enum CLI {
     public static func run(_ arguments: [String], context: Context) async -> Int32 {
         var words: [String] = []
         var json = false, wait = true, help = false, positionalOnly = false, allCodex = false, record = false
+        var live = false, askNow = false
         var days: Int?
         var rest = arguments[...]
         while let argument = rest.popFirst() {
@@ -87,6 +88,8 @@ public enum CLI {
             case "--no-wait": wait = false
             case "--all-codex": allCodex = true
             case "--record": record = true
+            case "--live": live = true
+            case "--now": askNow = true
             case "-h", "--help": help = true
             case "--": positionalOnly = true // names that start with a dash come after it
             // Anything but a number in range is caught below.
@@ -107,9 +110,10 @@ public enum CLI {
                             json: json)
             }
         }
-        if (allCodex || record), words[0] != "usage" {
-            return fail(.usage("--all-codex and --record only go with usage"), context, json: json)
+        if (allCodex || record || live || askNow), words[0] != "usage" {
+            return fail(.usage("--all-codex, --record, --live and --now only go with usage"), context, json: json)
         }
+        if askNow, !live { return fail(.usage("--now goes with --live"), context, json: json) }
 
         let commands = Commands(context: context, json: json)
         do {
@@ -117,7 +121,8 @@ public enum CLI {
             case ("status", 1): try commands.status()
             case ("list", 1...2): try commands.list(try words.dropFirst().first.map(provider))
             case ("usage", 1...2):
-                try await commands.usage(try words.dropFirst().first.map(provider), allCodex: allCodex, record: record)
+                try await commands.usage(try words.dropFirst().first.map(provider), allCodex: allCodex, record: record,
+                                         live: live, now: askNow)
             case ("providers", _): try await commands.providers(Array(words.dropFirst()))
             case ("setup", 2...3): try await commands.setup(try provider(words[1]), name: words.dropFirst(2).first)
             case ("new", 3): try commands.newProfile(try provider(words[1]), name: words[2])
@@ -173,11 +178,14 @@ public enum CLI {
                                 Claude Code profile and the Codex account (default)
       list [claude|claude-cli|codex]
                                 profiles and accounts; * marks the active ones
-      usage [claude|codex] [--all-codex] [--record]
+      usage [claude|codex] [--all-codex] [--record] [--live [--now]]
                                 Claude Desktop usage as Claude last saw it, and the
                                 active Codex account's usage, fetched now;
                                 --all-codex also fetches every saved Codex account,
-                                --record adds the readings to the usage history
+                                --record adds the readings to the usage history,
+                                --live asks Anthropic for Claude's numbers with
+                                Claude's own sign-in (Windows; at most every two
+                                minutes a profile, --now skips that wait)
       providers [usage [id …]]  the other providers (Gemini, Antigravity, Copilot, …)
                                 and whether they are signed in; with usage, their
                                 usage fetched now (every signed-in one unless named)

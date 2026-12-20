@@ -218,6 +218,59 @@ final class AgentCLITests {
         #expect(await run(["providers", "usage", "nosuch"]).code == 2)
     }
 
+    // MARK: - Live Claude usage
+
+    @Test func liveAsksAtMostEveryIntervalAndWaitsLongerAfterAFailure() {
+        let now = Date()
+        typealias Live = ClaudeLiveUsage
+        #expect(Live.due(nil, now: now, force: false))
+        #expect(Live.due(Live.Entry(nextAsk: now.addingTimeInterval(-1)), now: now, force: false))
+        let soon = Live.Entry(nextAsk: now.addingTimeInterval(Live.interval - 10))
+        #expect(!Live.due(soon, now: now, force: false))
+        // Refresh skips the wait between asks...
+        #expect(Live.due(soon, now: now, force: true))
+        // ...but not the one after a failure or a rate limit.
+        let failed = Live.Entry(nextAsk: now.addingTimeInterval(Live.retryAfterFailure))
+        let limited = Live.Entry(nextAsk: now.addingTimeInterval(Live.retryAfterRateLimit))
+        #expect(!Live.due(failed, now: now, force: true))
+        #expect(!Live.due(limited, now: now, force: true))
+    }
+
+    @Test func liveKeepsTheLastAnswerAndNoToken() throws {
+        let live = ClaudeLiveUsage(home: home)
+        let body = Data(#"{"five_hour":{"utilization":40.0,"resets_at":"2026-11-15T12:20:00Z"},"seven_day":{"utilization":10.0,"resets_at":null}}"#.utf8)
+        let asOf = Date(timeIntervalSince1970: 1_800_000_000)
+        let org = "22222222-2222-2222-2222-222222222222"
+        live.save(["work": .init(nextAsk: asOf, body: body.base64EncodedString(), orgID: org, asOf: asOf),
+                   "personal": .init(nextAsk: asOf)])
+        let state = live.load()
+        #expect(state.count == 2)
+        let usage = try #require(ClaudeLiveUsage.stored(state["work"]))
+        #expect(usage.fiveHour?.percent == 40)
+        #expect(usage.asOf == asOf)
+        #expect(ClaudeLiveUsage.stored(state["personal"]) == nil)
+        let saved = try String(contentsOf: live.file, encoding: .utf8)
+        #expect(!saved.localizedCaseInsensitiveContains("token"))
+    }
+
+    @Test func liveGoesWithUsageAndNowWithLive() async throws {
+        #expect(await run(["status", "--live"]).code == 2)
+        #expect(await run(["usage", "--now"]).code == 2)
+    }
+
+    #if os(Windows)
+    /// Profiles that never signed in have no sign-in to ask with: the cached
+    /// numbers stand, and the next ask waits out the failure wait.
+    @Test func liveWithoutASignInFallsBackAndWaits() async throws {
+        try setUpClaude()
+        let result = await run(["usage", "claude", "--json", "--live"])
+        #expect(result.code == 0)
+        let state = ClaudeLiveUsage(home: home).load()
+        #expect(Set(state.keys) == ["work", "personal"])
+        #expect(state.values.allSatisfy { $0.body == nil && $0.nextAsk > Date().addingTimeInterval(ClaudeLiveUsage.interval) })
+    }
+    #endif
+
     @Test func costWithoutLogsIsZero() async throws {
         let result = await run(["cost", "--json"])
         #expect(result.code == 0)

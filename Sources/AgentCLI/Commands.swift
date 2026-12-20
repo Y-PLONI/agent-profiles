@@ -112,7 +112,11 @@ struct Commands {
     /// `allCodex` also fetches every saved Codex account, as the menu does.
     /// `record` appends the readings to the usage history the app keeps, for
     /// a host that has no Mac app recording them (the Windows tray).
-    func usage(_ only: Provider?, allCodex: Bool = false, record: Bool = false) async throws {
+    /// `live` asks Anthropic for Claude's numbers where Claude's sign-in allows
+    /// (Windows; see ClaudeLiveUsage), and the newer of those and the cached
+    /// ones wins; `now` asks again without the usual wait (the Refresh button).
+    func usage(_ only: Provider?, allCodex: Bool = false, record: Bool = false,
+               live: Bool = false, now askNow: Bool = false) async throws {
         guard only != .claudeCLI else {
             throw CLIError.usage("Claude Code shares its account's usage with Claude Desktop; use usage claude")
         }
@@ -123,9 +127,19 @@ struct Commands {
         if only != .codex {
             let active = claude.activeProfile()
             // A profile on a provider is billed per use: no limits to report.
-            let usages = claude.ordered(claude.profiles()).map { name in
+            var usages = claude.ordered(claude.profiles()).map { name in
                 let provider = claude.thirdPartyProvider(profile: name)
                 return (name, provider, provider != nil ? nil : claude.usage(profile: name))
+            }
+            if live {
+                let manager = claude
+                let fresh = await ClaudeLiveUsage(home: context.home)
+                    .usage(profiles: usages.filter { $0.1 == nil }.map(\.0), manager: manager, force: askNow, now: now)
+                usages = usages.map { name, provider, cached in
+                    guard let answer = fresh[name] else { return (name, provider, cached) }
+                    guard let cached else { return (name, provider, answer) }
+                    return (name, provider, answer.asOf >= cached.asOf ? answer : cached)
+                }
             }
             samples += usages.compactMap { name, _, usage in usage.map { UsageSample.claude(name, $0) } }
             let reports = usages.map { name, provider, usage in (name, provider, usage.map { ClaudeUsageReport($0, now: now) }) }

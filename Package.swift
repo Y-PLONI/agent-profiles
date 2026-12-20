@@ -9,7 +9,14 @@ var dependencies: [Package.Dependency] = []
 var targets: [Target] = [
     // Paths, links, file modes and locks that differ per OS — the one place
     // the cores below spell out a platform.
-    .target(name: "PlatformSupport"),
+    .target(
+        name: "PlatformSupport",
+        // DPAPI and AES-GCM for Claude Desktop's sealed sign-in on Windows.
+        linkerSettings: [
+            .linkedLibrary("crypt32", .when(platforms: [.windows])),
+            .linkedLibrary("bcrypt", .when(platforms: [.windows])),
+        ]
+    ),
     // Vendored zstd 1.5.7 (decompress side only, BSD) — Claude Desktop's
     // HTTP cache stores response bodies zstd-compressed and macOS ships no
     // system decoder. Assembly is skipped for portability.

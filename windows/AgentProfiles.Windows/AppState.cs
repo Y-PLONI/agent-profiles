@@ -117,9 +117,12 @@ public sealed class AppState
             {
                 await Read("usage", async () =>
                 {
+                    // --live: Claude's numbers asked for now with Claude's own sign-in, as the Mac app
+                    // does (Claude Desktop saves them only when it shows them); --now on Refresh.
+                    string[] live = force ? ["--live", "--now"] : ["--live"];
                     var report = await Engine.RunAsync<UsageReport>(allCodex
-                        ? ["usage", "--all-codex", "--record"]
-                        : ["usage", "--record"]);
+                        ? ["usage", "--all-codex", "--record", .. live]
+                        : ["usage", "--record", .. live]);
                     Usage = report;
                     if (report.CodexAccounts is { } saved) SavedCodex = saved;
                 });
