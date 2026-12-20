@@ -237,7 +237,22 @@ struct Commands {
             for period in CostPeriod.allCases {
                 var amounts: [String: Any] = ["total": costJSON(summary.total(period))]
                 for provider in providers { amounts[provider.rawValue] = costJSON(summary.amount(period, provider)) }
+                amounts["models"] = summary.topModels(period).map(modelJSON)
                 object[period.rawValue] = amounts
+            }
+            // The panel's daily chart: the last 30 days, oldest first, every day listed.
+            object["days"] = Day.lastDays(30).map { day, _ in
+                var entry: [String: Any] = ["date": Self.isoDay(day)]
+                var total = CostAmount()
+                for provider in providers {
+                    let amount = summary.daily[day]?[provider] ?? CostAmount()
+                    entry[provider.rawValue] = costJSON(amount)
+                    total.dollars += amount.dollars
+                    total.tokens += amount.tokens
+                }
+                entry["total"] = costJSON(total)
+                entry["models"] = summary.topModels(on: day, limit: 4).map(modelJSON)
+                return entry
             }
             return emit(object)
         }
@@ -256,6 +271,16 @@ struct Commands {
     }
 
     func costJSON(_ amount: CostAmount) -> [String: Any] { ["dollars": amount.dollars, "tokens": amount.tokens] }
+
+    func modelJSON(_ line: (CostSummary.ModelKey, CostAmount)) -> [String: Any] {
+        let (key, amount) = line
+        return ["provider": key.provider.rawValue, "model": key.model, "dollars": amount.dollars, "tokens": amount.tokens]
+    }
+
+    /// "2026-12-21" for a yyyymmdd day.
+    static func isoDay(_ day: Day) -> String {
+        String(format: "%04d-%02d-%02d", day.value / 10_000, day.value / 100 % 100, day.value % 100)
+    }
 
     static func dollars(_ value: Double) -> String { String(format: "$%.2f", value) }
 

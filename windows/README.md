@@ -71,5 +71,10 @@ the CI workflow shows how. The zip carries both, so it runs on a fresh Windows
 or Windows Server (Desktop Experience) with nothing else installed. `AGENT_PROFILES_ENGINE` points the tray at another
 `agent-profiles.exe` while developing.
 
+For a screenshot, or to check a change without the tray, `AgentProfiles.exe --snapshot panel.png [tab]`
+saves the panel on that tab (`claude`, `codex`, `overview` or a provider's id) as a PNG and
+quits. It runs next to a running tray; `--cost-history` opens the cost chart for that run only.
+With `AGENT_PROFILES_ENGINE` pointing at a stub that prints sample JSON, it shows no real accounts.
+
 On macOS and Linux, `dotnet build windows/AgentProfiles.Windows` compiles the
 tray (`EnableWindowsTargeting`), but it only runs on Windows.

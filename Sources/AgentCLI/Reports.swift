@@ -6,6 +6,8 @@ import CodexProfilesCore
 struct WindowReport: Equatable {
     var usedPercent: Double
     var resetsAt: Date?
+    /// Length of the window when the source says (Codex), for pacing.
+    var windowSeconds: Int?
 
     /// A window that has reset since Claude last looked is empty again, with
     /// its next reset unknown.
@@ -18,15 +20,20 @@ struct WindowReport: Equatable {
     }
 
     init(_ window: UsageWindow) {
-        self.init(usedPercent: window.usedPercent, resetsAt: window.resetAt)
+        self.init(usedPercent: window.usedPercent, resetsAt: window.resetAt, windowSeconds: window.windowSeconds)
     }
 
-    init(usedPercent: Double, resetsAt: Date?) {
+    init(usedPercent: Double, resetsAt: Date?, windowSeconds: Int? = nil) {
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
+        self.windowSeconds = windowSeconds
     }
 
-    var json: [String: Any] { ["usedPercent": usedPercent, "resetsAt": orNull(resetsAt.map(isoDate))] }
+    var json: [String: Any] {
+        var json: [String: Any] = ["usedPercent": usedPercent, "resetsAt": orNull(resetsAt.map(isoDate))]
+        if let windowSeconds { json["windowSeconds"] = windowSeconds }
+        return json
+    }
 
     func text(_ label: String, now: Date) -> String {
         var text = "\(label) \(Int(usedPercent.rounded()))% used"

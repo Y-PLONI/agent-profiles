@@ -79,7 +79,7 @@ var targets: [Target] = [
     .testTarget(
         name: "AgentCLITests",
         dependencies: ["AgentCLI", "ClaudeProfilesCore", "CodexProfilesCore", "PlatformSupport", "ProvidersCore",
-                       "UsageHistoryCore"]
+                       "UsageCostCore", "UsageHistoryCore"]
     ),
 ]
 products += [

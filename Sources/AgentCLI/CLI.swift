@@ -181,8 +181,11 @@ public enum CLI {
       providers [usage [id …]]  the other providers (Gemini, Antigravity, Copilot, …)
                                 and whether they are signed in; with usage, their
                                 usage fetched now (every signed-in one unless named)
+      providers status [id …]   open incidents on the status pages of those
+                                providers, Claude and Codex included
       cost                      estimated cost today, yesterday and over 30 days,
-                                from local Claude Code and Codex logs
+                                from local Claude Code and Codex logs; with --json
+                                also each day and the costliest models
       history [claude|codex] [--days N]
                                 each account's peaks over the last N days (7 unless
                                 given, up to 30) and how often a limit filled up,

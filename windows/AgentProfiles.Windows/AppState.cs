@@ -23,6 +23,8 @@ public sealed class AppState
     public List<ProviderUsage> Providers { get; private set; } = [];
     public List<ProviderInfo> ProviderInfos { get; private set; } = [];
     public CostReport? Cost { get; private set; }
+    /// <summary>Open incidents on the status pages of Claude, Codex and the providers that are on.</summary>
+    public List<Incident> Incidents { get; private set; } = [];
 
     /// <summary>Why the last read failed, per part ("claude", "codex", "providers", "cost").</summary>
     public Dictionary<string, string> Errors { get; } = [];
@@ -33,9 +35,16 @@ public sealed class AppState
 
     public event Action? Changed;
 
+    /// <summary>Saves the settings and tells everyone showing them (the tray icon, the panel, Settings).</summary>
+    public void SettingsChanged()
+    {
+        Settings.Save();
+        Changed?.Invoke();
+    }
+
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(1) };
-    DateTime listsAt, usageAt, savedCodexAt, providersAt, costAt;
-    bool refreshing;
+    DateTime listsAt, usageAt, savedCodexAt, providersAt, costAt, incidentsAt;
+    bool refreshing, forceQueued;
 
     public void Start()
     {
@@ -73,6 +82,8 @@ public sealed class AppState
             : (null, null),
     };
 
+    public Incident? IncidentFor(string id) => Incidents.FirstOrDefault(incident => incident.Id == id);
+
     public string Title(string id) => id switch
     {
         "claude" => "Claude",
@@ -83,8 +94,15 @@ public sealed class AppState
     /// <summary>Reads what is due; <paramref name="force"/> reads everything now.</summary>
     public async Task RefreshAsync(bool force = false)
     {
-        if (refreshing || Busy is not null) return;
+        if (Busy is not null) return;
+        if (refreshing)
+        {
+            // The Refresh button during a timed round: read everything again right after it.
+            forceQueued |= force;
+            return;
+        }
         refreshing = true;
+        Changed?.Invoke();
         try
         {
             var now = DateTime.UtcNow;
@@ -118,13 +136,27 @@ public sealed class AppState
                 await Read("cost", async () => Cost = await Engine.RunAsync<CostReport>("cost"));
                 costAt = now;
             }
+            if (force || now - incidentsAt >= TimeSpan.FromMinutes(5))
+            {
+                await Read("incidents", async () => Incidents = await Engine.RunAsync<List<Incident>>(
+                    ["providers", "status", "claude", "codex", .. Settings.EnabledProviders]));
+                incidentsAt = now;
+            }
         }
         finally
         {
             refreshing = false;
             Changed?.Invoke();
         }
+        if (forceQueued)
+        {
+            forceQueued = false;
+            await RefreshAsync(force: true);
+        }
     }
+
+    /// <summary>A round is reading now: the panel's Refresh tile says so.</summary>
+    public bool IsRefreshing => refreshing;
 
     public async Task RefreshProvidersAsync()
     {
@@ -181,5 +213,7 @@ public sealed class AppState
         {
             Errors[part] = exception.Message;
         }
+        // Each part shows as soon as it is in, not after the slowest one (the cost scan, the status pages).
+        Changed?.Invoke();
     }
 }

@@ -20,6 +20,14 @@ public sealed class Settings
     public bool FollowActiveApp { get; set; } = true;
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
+    /// <summary>Resets as a clock time ("Resets 15:40") instead of a countdown.</summary>
+    public bool ResetAsClock { get; set; }
+    /// <summary>Email addresses masked in the panel, for screen sharing.</summary>
+    public bool HidePersonal { get; set; }
+    /// <summary>The cost card's period: "today", "yesterday" or "last30Days".</summary>
+    public string CostPeriod { get; set; } = "today";
+    /// <summary>The cost card shows the 30-day chart and the costliest models.</summary>
+    public bool CostHistoryShown { get; set; }
     /// <summary>"system" (Windows' display language), "en" or "he". Takes effect on the next start.</summary>
     public string Language { get; set; } = "system";
 

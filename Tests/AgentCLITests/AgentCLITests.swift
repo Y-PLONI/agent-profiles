@@ -5,6 +5,7 @@ import ClaudeProfilesCore
 import CodexProfilesCore
 import PlatformSupport
 import ProvidersCore
+import UsageCostCore
 import UsageHistoryCore
 
 /// Every test gets its own home: Claude Desktop profiles "personal" and
@@ -224,6 +225,12 @@ final class AgentCLITests {
         let total = (cost["today"] as? [String: Any])?["total"] as? [String: Any]
         #expect(number(total?["dollars"]) == 0)
         #expect(cost["yesterday"] != nil && cost["last30Days"] != nil)
+        #expect(((cost["today"] as? [String: Any])?["models"] as? [Any])?.isEmpty == true)
+        // Every one of the last 30 days, oldest first, ending today.
+        let days = try #require(cost["days"] as? [[String: Any]])
+        #expect(days.count == 30)
+        #expect(days.last?["date"] as? String == Commands.isoDay(Day(Date())))
+        #expect(number((days.first?["total"] as? [String: Any])?["dollars"]) == 0)
     }
 
     // MARK: - History

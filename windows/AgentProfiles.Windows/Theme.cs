@@ -51,6 +51,36 @@ public static class Theme
         _ => Accent,
     };
 
+    public static Brush Tertiary => IsLight ? Rgb(0, 0, 0, 90) : Rgb(255, 255, 255, 90);
+    public static Brush Green => IsLight ? Rgb(16, 140, 60) : Rgb(80, 200, 110);
+    /// <summary>Yellow is unreadable as small text on a light panel; orange-brown there.</summary>
+    public static Brush Warning => IsLight ? Rgb(184, 107, 0) : Rgb(240, 196, 40);
+    public static Brush Red => Rgb(232, 72, 64);
+    public static Brush Orange => Rgb(240, 140, 40);
+
+    /// <summary>The bar's color: one blue for every provider, yellow when cutting it close, red when running out.</summary>
+    public static Brush Bar(Verdict verdict) => verdict switch
+    {
+        Verdict.Tight => Rgb(240, 196, 40),
+        Verdict.Over => Red,
+        _ => Accent,
+    };
+
+    /// <summary>Text in the verdict's color, dark enough to read on a light panel.</summary>
+    public static Brush VerdictText(Verdict verdict) => verdict switch
+    {
+        Verdict.Tight => Warning,
+        Verdict.Over => Red,
+        _ => Secondary,
+    };
+
+    /// <summary>The brand color, faint: the circle behind a provider's logo.</summary>
+    public static Brush Faint(Brush brush, byte alpha = 34) =>
+        brush is SolidColorBrush solid ? Rgb(solid.Color.R, solid.Color.G, solid.Color.B, alpha) : Track;
+
+    /// <summary>Windows 11's icon font, with Windows 10's as the fallback.</summary>
+    public static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
     public static Brush Hex(string hex)
     {
         try

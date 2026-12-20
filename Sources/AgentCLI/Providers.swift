@@ -34,9 +34,46 @@ extension Commands {
             let reports = await Self.fetch(chosen, in: environment)
             if json { return emit(reports.map(\.json)) }
             context.output(reports.isEmpty ? "No provider is signed in." : reports.map { $0.text(now: Date()) }.joined(separator: "\n"))
+        case "status":
+            try await statusPages(Array(words.dropFirst()), in: environment)
         case let word?:
-            throw CLIError.usage("unknown providers command \(word); use providers or providers usage [id …]")
+            throw CLIError.usage("unknown providers command \(word); use providers, providers usage [id …] or providers status [id …]")
         }
+    }
+
+    /// Status pages of Claude and Codex and of the providers that have one.
+    static let statusPages: [String: URL] = {
+        var pages = ["claude": URL(string: "https://status.claude.com")!, "codex": URL(string: "https://status.openai.com")!]
+        for provider in ProviderRegistry.all { pages[provider.id] = provider.statusPageURL }
+        return pages
+    }()
+
+    /// `providers status [id …]`: open incidents on the status pages of
+    /// those providers (Claude and Codex included), or of every one that has
+    /// a page. Public Statuspage JSON, no sign-in. Only providers with an
+    /// incident are listed; a page that can't be read is left out.
+    func statusPages(_ ids: [String], in environment: ProviderEnvironment) async throws {
+        if let unknown = ids.first(where: { id in id != "claude" && id != "codex" && !ProviderRegistry.all.contains { $0.id == id } }) {
+            throw CLIError.usage("unknown provider \(unknown)")
+        }
+        let pages = (ids.isEmpty ? Array(Self.statusPages.keys) : ids).compactMap { id in Self.statusPages[id].map { (id, $0) } }
+        let session = environment.session
+        let found = await withTaskGroup(of: (String, StatusIncident?).self) { group in
+            for (id, url) in pages {
+                group.addTask { (id, try? await StatusPage.fetch(url, session: session)) }
+            }
+            var found: [(String, StatusIncident)] = []
+            for await (id, incident) in group { if let incident { found.append((id, incident)) } }
+            return found.sorted { $0.0 < $1.0 }
+        }
+        if json {
+            return emit(found.map { id, incident in
+                ["id": id, "level": incident.level.rawValue, "title": incident.title,
+                 "url": incident.pageURL.absoluteString, "major": incident.isMajor] as [String: Any]
+            })
+        }
+        context.output(found.isEmpty ? "No open incidents."
+                       : found.map { "\($0.0): \($0.1.title) (\($0.1.level.rawValue))" }.joined(separator: "\n"))
     }
 
     /// All at once, reported in the order asked for.
@@ -82,6 +119,7 @@ struct ProviderReport {
             } ?? [],
             "fetchedAt": orNull(snapshot.map { isoDate($0.fetchedAt) }),
             "error": orNull(error),
+            "dashboardURL": orNull(provider.dashboardURL?.absoluteString),
         ]
     }
 

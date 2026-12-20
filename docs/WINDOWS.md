@@ -24,8 +24,9 @@ never write the same store at once.
 | `status --json` | The active Claude Desktop profile and its shared-history state, the Claude Code profile and the Codex account. |
 | `list --json` | The saved profiles and accounts. |
 | `usage --json [--all-codex] [--record]` | Claude usage from each profile's cache, and Codex usage. Codex is the active account, or every saved account with `--all-codex`. A failing part is reported as an error inside its own section; the command does not fail as a whole. With `--record`, the readings are appended to `usage-history.jsonl`. |
-| `providers --json [usage] [id …]` | Extra providers (Gemini, Antigravity, Copilot, …): signed in or not, and their usage. |
-| `cost --json` | Estimated cost today, yesterday and over 30 days. |
+| `providers --json [usage] [id …]` | Extra providers (Gemini, Antigravity, Copilot, …): signed in or not, and their usage, with the window lengths for pacing and a `dashboardURL` where the provider has one. |
+| `providers status --json [id …]` | Open incidents on the status pages of Claude, Codex and the providers that have one, from public Statuspage JSON. Only providers with an incident are listed. |
+| `cost --json` | Estimated cost today, yesterday and over 30 days, each with its costliest `models`, and `days`: the last 30 days, oldest first, for the panel's chart. |
 | `history --json` | Peaks and readings over the last days. |
 | `switch … --json` | Switches Claude Desktop, Claude Code or Codex. On Windows the engine does it itself, since there is no Mac app to hand it to. |
 | `shared-history on\|off\|relink --json` | Turns shared session history on or off for Claude Desktop, or relinks it to the account in use. Closes and reopens Claude. |
@@ -55,7 +56,7 @@ With `--json`, a failure prints `{"error": "…"}` to stdout and exits 1.
    - Codex sign-in: in a console window, with file credential storage.
 3. **Tray app.**
    - Tray icon: two bars (session, weekly); the tooltip carries the numbers.
-   - Panel by the tray: cost, provider tabs, usage cards, accounts to switch to.
+   - Panel by the tray, laid out like the Mac's: a cost ring with the 30-day chart and the costliest models, provider tabs with their logos (and All, once More Providers are on), usage cards with pace and status-page incidents, accounts to switch to, an action row (Copy Image puts the card on the clipboard with email addresses masked) and a footer.
    - Settings window, toasts and launch at sign-in.
 4. **Shipping.**
    - CI builds the engine (release) with its Swift runtime DLLs and `dotnet publish`es the tray. The result is one zip artifact to test.
