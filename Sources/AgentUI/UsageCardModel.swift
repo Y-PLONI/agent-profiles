@@ -11,6 +11,9 @@ public struct UsageLimit: Equatable, Sendable, Identifiable {
     /// Heading the card shows above this limit ("Gemini Models"); limits in
     /// a row with the same group share one heading.
     public var group: String?
+    /// The remaining share last reported, kept while `remaining` is nil
+    /// because that report is too old to say what's left now.
+    public var lastSeen: Double?
 
     public var id: String { fullTitle }
 
@@ -19,12 +22,13 @@ public struct UsageLimit: Equatable, Sendable, Identifiable {
     public var fullTitle: String { group.map { "\($0) · \(title)" } ?? title }
 
     public init(title: String, remaining: Double?, resetsAt: Date? = nil, window: TimeInterval? = nil,
-                group: String? = nil) {
+                group: String? = nil, lastSeen: Double? = nil) {
         self.title = title
         self.remaining = remaining
         self.resetsAt = resetsAt
         self.window = window
         self.group = group
+        self.lastSeen = lastSeen
     }
 
     public func pace(now: Date = Date()) -> UsagePace {
@@ -115,13 +119,22 @@ public struct UsageAccount: Equatable, Sendable, Identifiable {
     public var session: UsageLimit?
     public var weekly: UsageLimit?
     public var isFavorite: Bool
+    /// Billed per use, with no window to run out of (a Claude profile on
+    /// Microsoft Foundry): the row reads "No limit" instead of its windows,
+    /// and it is never the one with the most left.
+    public var noLimit: Bool
+    /// A word under the name: what the account runs on ("Foundry").
+    public var note: String?
 
-    public init(id: String, title: String, session: UsageLimit?, weekly: UsageLimit?, isFavorite: Bool = false) {
+    public init(id: String, title: String, session: UsageLimit?, weekly: UsageLimit?, isFavorite: Bool = false,
+                noLimit: Bool = false, note: String? = nil) {
         self.id = id
         self.title = title
         self.session = session
         self.weekly = weekly
         self.isFavorite = isFavorite
+        self.noLimit = noLimit
+        self.note = note
     }
 
     /// Remaining share of the session window, 0–100.
@@ -190,6 +203,10 @@ public struct UsageCardModel: Equatable, Sendable {
     public var placeholder: String?
     /// Old numbers: the card and the menu bar icon dim them.
     public var isStale: Bool
+    /// The account is billed per use and has no limits (a Claude profile on
+    /// Microsoft Foundry): `placeholder` says so, and the menu bar shows full
+    /// meters and "∞" instead of a percentage.
+    public var noLimit = false
     /// Current status-page incident, if any.
     public var incident: UsageIncident?
     /// Where "Usage Dashboard" leads.
@@ -244,6 +261,11 @@ public enum UsageDisplay {
 }
 
 public enum UsageFormat {
+    /// What an account without limits shows instead of its windows, and its
+    /// short form where a percentage would go.
+    public static let noLimit = "No limit"
+    public static let noLimitSymbol = "∞"
+
     /// "Resets in 3h 53m", or nil when no reset is pending.
     public static func resetText(_ date: Date?, now: Date = Date()) -> String? {
         guard let date, date > now else { return nil }
@@ -285,6 +307,14 @@ public enum UsageFormat {
     public static func share(_ remaining: Double?, showsUsed: Bool) -> String {
         guard let remaining else { return "No data yet" }
         return showsUsed ? "\(percent(100 - remaining)) used" : "\(percent(remaining)) left"
+    }
+
+    /// A limit's share, or for a report too old to trust "Unknown · was 58% left".
+    public static func share(_ limit: UsageLimit, showsUsed: Bool) -> String {
+        if limit.remaining == nil, let lastSeen = limit.lastSeen {
+            return "Unknown · was " + share(lastSeen, showsUsed: showsUsed)
+        }
+        return share(limit.remaining, showsUsed: showsUsed)
     }
 
     /// The figure a compact meter shows: remaining, or used.

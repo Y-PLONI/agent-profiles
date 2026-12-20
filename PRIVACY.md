@@ -6,9 +6,10 @@ The two providers work differently, and so does what the app touches for each.
 
 ## Claude
 
-- Profiles are folders under `~/Library/Application Support/Claude-Profiles/`. `~/Library/Application Support/Claude` becomes a link to the active one. Claude Code (CLI) profiles live in `Claude-Profiles/_cli/`.
-- The app never reads Claude passwords, cookies or tokens. It moves and links these folders, and reads a few of Claude's own local files: its config, and its HTTP cache for the usage numbers.
-- Claude usage is read from that local cache, so Claude needs no network requests from this app.
+- Profiles are folders under `~/Library/Application Support/Claude-Profiles/`. `~/Library/Application Support/Claude` becomes a link to the active one. A profile that runs Claude on a third-party provider (Foundry, Bedrock, Vertex, a gateway) keeps that setup in `Claude-Profiles/_third-party/<profile>`, and `~/Library/Application Support/Claude-3p` links to it only while that profile is active. With shared history on, that slot's sessions join the shared list like any profile's. A setup removed from a profile, or one from an older version that no profile claims, is kept in `Claude-Profiles/_third-party/_set-aside/` rather than deleted. Claude Code (CLI) profiles live in `Claude-Profiles/_cli/`.
+- The app never reads Claude passwords or cookies. It moves and links these folders, and reads a few of Claude's own local files: its config and its HTTP cache.
+- Recent Claude Desktop versions no longer save the usage numbers on disk, so the app asks Anthropic for them. It takes Claude Desktop's sign-in token from each profile's `config.json`, unlocks it with the "Claude Safe Storage" password from your Keychain (macOS asks you to allow this), and sends it only to Anthropic's usage endpoint (`api.anthropic.com/api/oauth/usage`), at most every two minutes per profile. The token stays in memory; the app never refreshes, changes or saves it.
+- If you deny Keychain access, or a profile has no current sign-in, its usage comes from Claude's local HTTP cache instead.
 - Shared session history makes a timestamped backup in your home folder before merging anything.
 
 ## Codex
@@ -21,7 +22,8 @@ The two providers work differently, and so does what the app touches for each.
 
 ## More providers
 
-Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings → More Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. Nothing is read from browser cookies, and nothing from the Keychain except the one Antigravity item below, read through macOS's own `security` tool, which that item already trusts (no prompt).
+Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings, each in its own pane under Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. The one exception is switching Antigravity accounts, below. Nothing is read from browser cookies, and nothing from the Keychain except Antigravity's item below and this app's own copies of it, all through macOS's own `security` tool, which those items trust (no prompt).
+
 
 | Provider | Reads | Sends it to |
 | --- | --- | --- |
@@ -32,6 +34,16 @@ Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off unt
 | OpenCode | `OPENCODE_API_KEY`, or the `credential` table in OpenCode's `opencode.db` (read-only), or its older `auth.json` | `opencode.ai` |
 | Kiro | kiro-cli's `data.sqlite3` (read-only) | Amazon's CodeWhisperer / Q endpoint for your region |
 | Grok | `~/.grok/auth.json` (Grok CLI) | `cli-chat-proxy.grok.com` |
+
+### Antigravity accounts
+
+- Nothing is saved until you choose Add Account. It saves the account signed in to Antigravity, quits Antigravity, removes its sign-in (the Keychain item `gemini` / `antigravity`) and opens it on its sign-in screen. Antigravity's own Sign Out is never used, so no saved sign-in is revoked. Cancelling puts the previous sign-in back.
+- Each saved account is a copy of that sign-in in a login Keychain item of this app's (service `Agent Profiles Antigravity`, one per account), written through `/usr/bin/security` like Antigravity's own. `~/Library/Application Support/AgentProfiles/Antigravity/accounts.json` lists the saved accounts' emails; it holds no tokens.
+- Once an account is saved, any other account that signs in to Antigravity is saved too.
+- A sign-in Antigravity has just made doesn't name its Google account. It is matched to a saved account by its refresh token, or else its account is asked of Google (`www.googleapis.com/oauth2/v2/userinfo`) with that sign-in, once.
+- Switching quits Antigravity, saves the sign-in it had, writes the chosen account's copy into Antigravity's Keychain item and opens Antigravity again if it was open. `agy` uses the same item, so it switches too.
+- The usage of saved accounts that aren't signed in comes from Cloud Code, with each account's own sign-in; its access token is renewed in memory only.
+- Forgetting an account in Settings → Antigravity deletes its Keychain copy.
 
 ## Status pages
 

@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.4.17
+
+- The Settings sidebar has new icons. Every pane sits on a colored tile of the same size, as in System Settings. General, Menu Bar, Notifications, History and About use one matching icon set (Phosphor), and each provider shows its mark on its own color. A provider that is off has a gray tile.
+
+## 1.4.16
+
+- Settings has a new look. Agent Profiles is now built with Xcode 27 and the newest macOS SDK, so its window gets the current macOS design instead of the older one: the floating sidebar, toolbar and controls.
+- Every provider has its own pane in Settings. Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok each get one next to Claude and Codex, instead of sharing a "More Providers" list. Each pane opens with a card in the provider's color that shows the account and plan, its main limits as rings colored by pace, and when they reset. On a provider that's off, the card has a Turn On button. Antigravity's accounts are managed in its own pane.
+- The sidebar uses simple icons instead of colored tiles. A provider that is on shows how much its tightest limit has left. A provider that is off is dimmed, and one whose sign-in stopped working shows a warning mark.
+- The menu bar has its own pane in Settings. "Show usage for" now lists every provider that is on, so the icon can show Cursor or Gemini, for example. Picking a provider's tab in the panel does the same. "Follow whichever has less left" now compares every provider that is on, not just Claude and Codex.
+- Scroll bars in Settings are thin and show only while you scroll.
+
+## 1.4.15
+
+- New app icon. The two stacked bars are replaced by a simpler mark: a profile picture whose shoulders are a usage meter. The menu bar icon is unchanged and still shows your live session and weekly meters.
+
+## 1.4.14
+
+- Claude profiles that run on Microsoft Foundry (or Amazon Bedrock, Google Vertex AI, a gateway or an API key) now say "No limit". These providers bill per use and have no 5-hour or weekly limit, but the card used to show the numbers of the profile's claude.ai sign-in. The menu bar now shows full bars and ∞, the account list shows "No limit" and puts the profile last, and the profile is never suggested as the one with the most left or recorded in History.
+- `agent-profiles status` and `agent-profiles usage` print "no limit (Microsoft Foundry)" for such a profile, and their JSON names the provider.
+
+## 1.4.13
+
+- Fixed 1.4.12 putting the wrong profile on a third-party provider. If you had set up Microsoft Foundry (or Bedrock, Vertex or a gateway) with an older version, 1.4.12 gave that setup to whichever profile was active when it updated, which was not always the one you made it in. Agent Profiles now keeps its own record of which profile each new setup belongs to, and asks you about an older one at the next switch: keep it in the profile you choose, or set it aside.
+- To undo a setup that went to the wrong profile, open Settings, Claude, and choose Remove Third-Party Setup… in that profile's menu. The profile starts with its claude.ai sign-in again; the setup is kept in Claude-Profiles/_third-party/_set-aside, not deleted. Profiles with their own setup are tagged "Third-party".
+
+## 1.4.12
+
+- Profiles that run Claude on a third-party provider no longer take over the others. When one profile set up Microsoft Foundry (or Bedrock, Vertex or a gateway) in Claude's developer mode, every profile started on that provider, because Claude keeps that setup in a separate folder that all profiles shared. Each profile now keeps its own: a Foundry profile starts on Foundry, and your subscription profiles start on their claude.ai sign-in. The first switch after updating gives an existing setup to the profile that is active at that moment.
+- With shared session history on, sessions from a Foundry profile join the shared list too, so they show up in your subscription profiles and the other way round.
+
+## 1.4.11
+
+- Claude usage is live again. Recent Claude Desktop versions stopped saving their usage numbers, so Agent Profiles now asks Anthropic for them directly, using the sign-in Claude Desktop already has for each profile. The numbers refresh every couple of minutes, and the Refresh button asks right away.
+- The first time, and after each update, macOS asks to let Agent Profiles use "Claude Safe Storage" from your Keychain; that is where Claude keeps its sign-in locked. Choose Always Allow. If you deny it, the card falls back to whatever Claude last saved. PRIVACY.md in the repository explains what is read and where it is sent.
+
+## 1.4.10
+
+- The Claude card no longer shows old usage numbers as if they were current. Recent Claude Desktop versions often stop saving usage numbers, so when the ones Agent Profiles has are more than 30 minutes old while Claude is running, each limit now reads "Unknown · was 58% left" instead of "58% left". The menu bar shows "–" until Claude saves new numbers, and usage alerts wait for them too.
+
+## 1.4.9
+
+- Fixed the Claude card showing old usage numbers after Claude Desktop updated: Claude now saves most usage lookups under a slightly different address, and Agent Profiles skipped those. Recent Claude Desktop versions also save usage less often than before, so the card can still say Claude hasn't refreshed the numbers for a while.
+
+## 1.4.8
+
+- Fixed Add Account for Antigravity waiting forever after you signed in: right after a sign-in, Antigravity doesn't record which Google account it is, so the new account was never saved. Agent Profiles now asks Google which account it is, once.
+
+## 1.4.7
+
+- Antigravity accounts now switch like Codex's. Add Account in the Antigravity tab saves the account signed in now and opens Antigravity signed out, so you can sign in with another Google account; it is saved as soon as you're in. Cancel Sign-in puts the previous account back.
+- The Antigravity tab lists your other Antigravity accounts with their 5-hour and weekly limits. Clicking one quits Antigravity, switches its sign-in and opens it again; `agy` switches too.
+- Settings → More Providers lists the saved Antigravity accounts to switch or forget, and `agentprofiles://antigravity/<email>` switches from scripts.
+- Saved Antigravity sign-ins stay in your login Keychain, like Antigravity's own.
+
 ## 1.4.6
 
 - Antigravity's card now matches Antigravity's own Usage view: its limits are grouped as Gemini Models, Claude and GPT models and Gemini 4 Argon, weekly before 5-hour. While Antigravity is open, the numbers come from the app itself, the only source of the Gemini 4 Argon allowance.

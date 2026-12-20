@@ -5,106 +5,244 @@ import CodexProfilesUI
 import ProvidersCore
 import UsageHistoryCore
 
-enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, notifications, claude, codex, providers, history, about
+/// A pane of the Settings window. Stored (and named in
+/// `agentprofiles://open/<pane>`) by its raw value: "general", "menubar",
+/// "notifications", "claude", "codex", a provider's ID ("gemini"), "history"
+/// or "about".
+enum SettingsPane: Hashable, Identifiable, RawRepresentable {
+    case general, menuBar, notifications, claude, codex, history, about
+    /// A provider beyond Claude and Codex, by ID.
+    case provider(String)
 
     static let storageKey = "settingsPane"
 
+    init?(rawValue: String) {
+        switch rawValue {
+        case "general": self = .general
+        case "menubar": self = .menuBar
+        case "notifications": self = .notifications
+        case "claude": self = .claude
+        case "codex": self = .codex
+        case "history": self = .history
+        case "about": self = .about
+        // Up to 1.4 every other provider shared one "More Providers" pane.
+        case "providers":
+            guard let first = ProviderRegistry.all.first else { return nil }
+            self = .provider(first.id)
+        default:
+            guard ProviderRegistry.all.contains(where: { $0.id == rawValue }) else { return nil }
+            self = .provider(rawValue)
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .general: "general"
+        case .menuBar: "menubar"
+        case .notifications: "notifications"
+        case .claude: "claude"
+        case .codex: "codex"
+        case .history: "history"
+        case .about: "about"
+        case .provider(let id): id
+        }
+    }
+
     var id: String { rawValue }
 
-    var title: String {
+    /// Panes that are not about one provider: their title, icon and tint.
+    fileprivate var plain: (title: String, icon: PhosphorIcon.Name, tint: Color)? {
         switch self {
-        case .general: "General"
-        case .notifications: "Notifications"
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .providers: "More Providers"
-        case .history: "History"
-        case .about: "About"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .general: "gearshape.fill"
-        case .notifications: "bell.badge.fill"
-        case .providers: "square.grid.2x2.fill"
-        case .claude: ProviderStyle.claude.symbol
-        case .codex: ProviderStyle.codex.symbol
-        case .history: "chart.xyaxis.line"
-        case .about: "info.circle.fill"
-        }
-    }
-
-    /// Provider panes show the brand mark instead of a symbol.
-    var logo: ProviderStyle? {
-        switch self {
-        case .claude: .claude
-        case .codex: .codex
-        default: nil
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .general: .gray
-        case .notifications: .red
-        case .providers: .purple
-        case .claude: ProviderStyle.claude.accent
-        case .codex: ProviderStyle.codex.accent
-        case .history: .indigo
-        case .about: .blue
+        case .general: ("General", .gearSix, .gray)
+        case .menuBar: ("Menu Bar", .browser, Color(white: 0.22))
+        case .notifications: ("Notifications", .bell, .red)
+        case .history: ("History", .chartLineUp, .indigo)
+        case .about: ("About", .info, .gray)
+        case .claude, .codex, .provider: nil
         }
     }
 }
 
-/// The Settings window: a sidebar of panes, as in System Settings.
+/// The Settings window, as in System Settings: app-wide panes, then one pane
+/// per provider (each with whether it is on and working), then History and
+/// About.
 struct SettingsView: View {
-    let claude: AppState
-    let codex: AppModel
-    let providers: ExtraProvidersModel
+    @ObservedObject var claude: AppState
+    let codex: AppModel // @Observable: reading it in `body` keeps it live
+    @ObservedObject var providers: ExtraProvidersModel
+    let antigravity: AntigravityAccountsModel
     let updates: UpdateController
     let history: UsageHistory
     @AppStorage(SettingsPane.storageKey) private var pane: SettingsPane = .general
+    @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsPane.allCases, selection: Binding<SettingsPane?>(
-                get: { pane }, set: { if let new = $0 { pane = new } })) { item in
-                Label {
-                    Text(item.title)
-                } icon: {
-                    Group {
-                        if let logo = item.logo {
-                            ProviderLogo(logo, size: 13)
-                        } else {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 11, weight: .semibold))
-                        }
+            List(selection: Binding<SettingsPane?>(get: { pane }, set: { if let new = $0 { pane = new } })) {
+                Section {
+                    sidebarRow(.general)
+                    sidebarRow(.menuBar)
+                    sidebarRow(.notifications)
+                }
+                Section("Providers") {
+                    sidebarRow(.claude)
+                    sidebarRow(.codex)
+                    ForEach(providers.providers, id: \.id) { provider in
+                        sidebarRow(.provider(provider.id))
                     }
-                    .foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(item.tint.gradient))
                 }
-                .tag(item)
+                Section {
+                    sidebarRow(.history)
+                    sidebarRow(.about)
+                }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 180, max: 220)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
         } detail: {
-            Group {
-                switch pane {
-                case .general: GeneralSettingsView(updates: updates)
-                case .notifications: NotificationSettingsView()
-                case .providers: ProvidersSettingsView(providers: providers)
-                case .claude: ClaudeSettingsView(state: claude)
-                case .codex: CodexSettingsView(model: codex)
-                case .history: HistoryView(history: history, accounts: historyAccounts)
-                case .about: AboutView(updates: updates)
+            detail
+                .background(OverlayScrollers())
+                .id(pane)
+                .navigationTitle(title(pane))
+        }
+        .frame(minWidth: 740, minHeight: 540)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch pane {
+        case .general: GeneralSettingsView(updates: updates)
+        case .menuBar: MenuBarSettingsView(providers: providers)
+        case .notifications: NotificationSettingsView()
+        case .claude: ClaudeSettingsView(state: claude)
+        case .codex: CodexSettingsView(model: codex)
+        case .provider(let id):
+            if let provider = providers.providers.first(where: { $0.id == id }) {
+                ProviderSettingsView(provider: provider, providers: providers, antigravity: antigravity)
+            }
+        case .history: HistoryView(history: history, accounts: historyAccounts)
+        case .about: AboutView(updates: updates, providers: providers)
+        }
+    }
+
+    // MARK: Sidebar
+
+    private enum RowState: Equatable {
+        case normal
+        /// A provider that is turned off: dimmed, marked "Off".
+        case off
+        /// Something to look at; the reason is the tooltip.
+        case attention(String)
+        /// A provider's limit closest to running out, as a small ring.
+        case meter(UsageLimit)
+        /// Billed per use: nothing to run out of.
+        case noLimit
+    }
+
+    private func sidebarRow(_ item: SettingsPane) -> some View {
+        let state = rowState(item)
+        return Label {
+            HStack(spacing: 4) {
+                Text(title(item))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                switch state {
+                case .normal:
+                    EmptyView()
+                case .off:
+                    Text("Off")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                case .attention(let reason):
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .foregroundStyle(.orange)
+                        .help(reason)
+                        .accessibilityLabel(reason)
+                case .meter(let limit):
+                    HStack(spacing: 5) {
+                        Text(UsageFormat.compact(limit.remaining, showsUsed: showsUsed))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        UsageRing(limit, lineWidth: 2.5, showsLabel: false, tint: pane == item ? .white : nil)
+                            .frame(width: 14, height: 14)
+                    }
+                    .help("\(limit.fullTitle): \(UsageFormat.share(limit, showsUsed: showsUsed))")
+                case .noLimit:
+                    Text(UsageFormat.noLimitSymbol)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .help(UsageFormat.noLimit)
                 }
             }
-            .navigationTitle(pane.title)
+        } icon: {
+            icon(item, off: state == .off)
         }
-        .frame(minWidth: 720, minHeight: 520)
+        .tag(item)
     }
+
+    /// As System Settings draws its sidebar: a white glyph (Phosphor, bold) on
+    /// a tile of the pane's color, every tile the same size. Providers get their mark on
+    /// their brand color; one that is off goes gray and faint.
+    @ViewBuilder
+    private func icon(_ item: SettingsPane, off: Bool) -> some View {
+        if let plain = item.plain {
+            SidebarTile(plain.tint) {
+                PhosphorIcon(plain.icon, size: 14)
+            }
+        } else if let style = style(item) {
+            SidebarTile(off ? .gray : Self.tileTint(style)) {
+                ProviderLogo(style, size: 13)
+            }
+            .opacity(off ? 0.6 : 1)
+        }
+    }
+
+    /// Grok's brand gray would read as turned off, so its tile is near-black.
+    private static func tileTint(_ style: ProviderStyle) -> Color {
+        style.id == "grok" ? Color(white: 0.16) : style.accent
+    }
+
+    private func style(_ item: SettingsPane) -> ProviderStyle? {
+        switch item {
+        case .claude: .claude
+        case .codex: .codex
+        case .provider(let id): providers.providers.first { $0.id == id }.map(ExtraProvidersModel.style)
+        default: nil
+        }
+    }
+
+    private func title(_ item: SettingsPane) -> String {
+        item.plain?.title ?? style(item)?.name ?? item.rawValue
+    }
+
+    private func rowState(_ item: SettingsPane) -> RowState {
+        switch item {
+        case .claude:
+            if claude.brokenLink { return .attention("The Claude folder link is broken") }
+            let card = claude.cardModel
+            if card.noLimit { return .noLimit }
+            return Self.meter(card.isStale ? [] : card.limits)
+        case .codex:
+            if codex.liveUsage.error == AppModel.signInAgainMessage { return .attention("Codex needs you to sign in again") }
+            let card = codex.cardModel
+            return Self.meter(card.isStale ? [] : card.limits)
+        case .provider(let id):
+            guard providers.isEnabled(id) else { return .off }
+            let state = providers.states[id]
+            if state?.isUnauthorized == true { return .attention("Sign in again in its own app or CLI") }
+            if let error = state?.error, state?.snapshot == nil { return .attention(error) }
+            return Self.meter(state?.snapshot.map(ExtraProvidersModel.limits) ?? [])
+        default:
+            return .normal
+        }
+    }
+
+    /// The limit with least left, if any has a number.
+    private static func meter(_ limits: [UsageLimit]) -> RowState {
+        limits.filter { $0.remaining != nil }.min { $0.remaining! < $1.remaining! }.map(RowState.meter) ?? .normal
+    }
+
+    // MARK: History
 
     /// Accounts in the order the menus list them: Claude profiles as arranged
     /// in Settings, Codex accounts in hotkey order.
@@ -118,15 +256,42 @@ struct SettingsView: View {
     }
 }
 
+/// A sidebar icon: a white glyph on a rounded tile with a soft vertical
+/// gradient, a light top edge and a hairline shadow.
+private struct SidebarTile<Glyph: View>: View {
+    let tint: Color
+    let glyph: Glyph
+
+    init(_ tint: Color, @ViewBuilder glyph: () -> Glyph) {
+        self.tint = tint
+        self.glyph = glyph()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+        glyph
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.18), radius: 0.5, y: 0.5)
+            .frame(width: 22, height: 22)
+            .background {
+                shape.fill(tint.gradient)
+                shape.fill(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.06)],
+                                          startPoint: .top, endPoint: .bottom))
+            }
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.04)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.14), radius: 0.6, y: 0.5)
+    }
+}
+
+/// Settings → General: how the panel shows numbers, startup and updates.
+/// The menu bar icon has its own pane.
 struct GeneralSettingsView: View {
     @ObservedObject var updates: UpdateController
-    @AppStorage(Preferences.menuBarProviderKey) private var provider: MenuBarProvider = .claude
-    @AppStorage(Preferences.showPercentKey) private var showPercent = true
-    @AppStorage(Preferences.followActiveAppKey) private var followActiveApp = true
     @AppStorage(Preferences.showCostKey) private var showCost = true
-    @AppStorage(Preferences.menuBarMetricKey) private var metric: MenuBarMetric = .session
-    @AppStorage(Preferences.panelHotKeyKey) private var panelHotKey = true
-    @AppStorage(Preferences.followTightestKey) private var followTightest = false
     @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
     @AppStorage(UsageDisplay.resetClockKey) private var resetAsClock = false
     @AppStorage(UsageDisplay.hidePersonalKey) private var hidePersonal = false
@@ -137,35 +302,31 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("Show usage for", selection: $provider) {
-                    ForEach(MenuBarProvider.allCases) { Text($0.style.name).tag($0) }
+                Toggle(isOn: $showCost) {
+                    Text("Show estimated cost")
+                    Text("Priced from the local Claude Code and Codex logs on this Mac.")
                 }
-                .pickerStyle(.segmented)
-                Toggle("Follow the active app", isOn: $followActiveApp)
-                Toggle("Follow whichever has less left", isOn: $followTightest)
-                Toggle("Show percentage next to the icon", isOn: $showPercent)
-                Picker("Percentage shows", selection: $metric) {
-                    ForEach(MenuBarMetric.allCases) { Text($0.title).tag($0) }
+                Toggle(isOn: $showsUsed) {
+                    Text("Show used instead of left")
+                    Text("Percentages and bars count up as a limit fills.")
                 }
-                .disabled(!showPercent)
-                Toggle("Open the panel with ⌘⌥0", isOn: $panelHotKey)
-            } header: {
-                Text("Menu Bar")
-            } footer: {
-                Text("The icon's top bar is the session window, the bottom bar the weekly one. When following the active app, bringing Claude, Codex or Antigravity (once it is on in More Providers) to the front switches the icon to it; other apps, including terminals, keep the last one. Otherwise “less left” shows the provider closer to its limit.")
-                    .foregroundStyle(.secondary)
-            }
-            Section {
-                Toggle("Show estimated cost", isOn: $showCost)
-                Toggle("Show used instead of left", isOn: $showsUsed)
-                Toggle("Show resets as clock times", isOn: $resetAsClock)
+                Toggle(isOn: $resetAsClock) {
+                    Text("Show resets as clock times")
+                    Text("“Resets 3:40 PM” instead of “Resets in 2h 5m”.")
+                }
                 Toggle("Sort accounts by what they have left", isOn: $sortByHeadroom)
-                Toggle("Hide email addresses", isOn: $hidePersonal)
-                Toggle("Show provider status incidents", isOn: $statusChecks)
+                Toggle(isOn: $hidePersonal) {
+                    Text("Hide email addresses")
+                    Text("Helps when sharing your screen.")
+                }
+                Toggle(isOn: $statusChecks) {
+                    Text("Show provider status incidents")
+                    Text("From each provider's public status page.")
+                }
             } header: {
                 Text("Panel")
             } footer: {
-                Text("Clicking a percentage or a reset time in the panel flips it too. Hiding email addresses helps when sharing your screen. Status incidents come from each provider's public status page.")
+                Text("Clicking a percentage or a reset time in the panel flips it too.")
                     .foregroundStyle(.secondary)
             }
             Section("Startup") {
@@ -211,12 +372,17 @@ struct GeneralSettingsView: View {
 
 struct AboutView: View {
     @ObservedObject var updates: UpdateController
+    @ObservedObject var providers: ExtraProvidersModel
 
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "dev"
         let build = info?["CFBundleVersion"] as? String
         return build.map { "\(short) (\($0))" } ?? short
+    }
+
+    private var styles: [ProviderStyle] {
+        [.claude, .codex] + providers.providers.map(ExtraProvidersModel.style)
     }
 
     var body: some View {
@@ -228,9 +394,17 @@ struct AboutView: View {
                 .font(.title2.weight(.semibold))
             Text("Version \(version)")
                 .foregroundStyle(.secondary)
-            Text("Switch Claude and Codex accounts and keep an eye on every AI tool's usage limits.")
+            Text("Switch Claude, Codex and Antigravity accounts and keep an eye on every AI tool's usage limits.")
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
                 .padding(.top, 4)
+            HStack(spacing: 6) {
+                ForEach(styles) { style in
+                    ProviderBadge(style, size: 24)
+                        .help(style.name)
+                }
+            }
+            .padding(.top, 4)
             Button("Check for Updates…") { updates.checkForUpdates() }
                 .disabled(!updates.canCheckForUpdates)
                 .padding(.top, 6)
@@ -238,7 +412,7 @@ struct AboutView: View {
             Text("Inspired by OpenUsage by Robin Ebers and CodexBar by Peter Steinberger.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text("Not affiliated with Anthropic or OpenAI.")
+            Text("Not affiliated with Anthropic, OpenAI or any other provider shown.")
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
         }
@@ -246,7 +420,6 @@ struct AboutView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-
 
 struct NotificationSettingsView: View {
     @AppStorage(UsageAlertSettings.thresholdsKey) private var thresholds = true
@@ -259,7 +432,10 @@ struct NotificationSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Low usage", isOn: $thresholds)
+                Toggle(isOn: $thresholds) {
+                    Text("Low usage")
+                    Text("Once per window, at the deepest level it has reached.")
+                }
                 LabeledContent("Warn at") {
                     HStack {
                         Slider(value: $warningLeft, in: 15...60, step: 5)
@@ -279,79 +455,25 @@ struct NotificationSettingsView: View {
             } header: {
                 Text("Limits")
             } footer: {
-                Text("Each limit notifies once per window, at the deepest level it has reached. A critical Claude or Codex alert suggests the account with the most left; clicking the notification switches to it.")
+                Text("Alerts cover Claude, Codex and every provider that is turned on. A critical Claude or Codex alert suggests the account with the most left; clicking the notification switches to it.")
                     .foregroundStyle(.secondary)
             }
             .onChange(of: warningLeft) { _, value in if criticalLeft >= value { criticalLeft = max(5, value - 5) } }
             .onChange(of: criticalLeft) { _, value in if warningLeft <= value { warningLeft = min(60, value + 5) } }
             Section {
-                Toggle("Will run out before it resets", isOn: $willRunOut)
+                Toggle(isOn: $willRunOut) {
+                    Text("Will run out before it resets")
+                    Text("Judged from the burn rate so far in the window.")
+                }
                 Toggle("A used-up limit has reset", isOn: $resets)
-                Toggle("Weekly limit resets soon with most of it unused", isOn: $useItOrLoseIt)
+                Toggle(isOn: $useItOrLoseIt) {
+                    Text("Weekly limit resets soon with most of it unused")
+                    Text("A day before the reset, when more than half is left.")
+                }
             } header: {
                 Text("Pace")
-            } footer: {
-                Text("“Will run out” uses the burn rate so far in the window. The weekly reminder fires a day before the reset when more than half is left.")
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-    }
-}
-
-/// Turns extra providers on or off. Each one reads the sign-in its own app
-/// or CLI keeps on this Mac and asks that service for usage.
-struct ProvidersSettingsView: View {
-    @ObservedObject var providers: ExtraProvidersModel
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(providers.providers, id: \.id) { provider in
-                    row(provider)
-                }
-            } header: {
-                Text("Providers")
-            } footer: {
-                Text("Turned on, a provider reads the sign-in its own app or CLI left on this Mac and asks that service for your usage every five minutes. Agent Profiles never changes those files. Sign in or out in the provider's own tool.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func row(_ provider: any UsageProvider) -> some View {
-        let style = ExtraProvidersModel.style(provider)
-        let signedIn = providers.isSignedIn(provider)
-        let state = providers.states[provider.id]
-        return HStack(spacing: 10) {
-            ProviderLogo(style, size: 14)
-                .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(style.accent.gradient))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(provider.name)
-                Group {
-                    if !signedIn {
-                        Text("Not signed in on this Mac")
-                    } else if let error = state?.error, providers.isEnabled(provider.id) {
-                        Text(error).foregroundStyle(.orange)
-                    } else if let snapshot = state?.snapshot, providers.isEnabled(provider.id) {
-                        Text([snapshot.account, snapshot.plan, UsageFormat.updatedText(snapshot.fetchedAt)]
-                            .compactMap { $0 }.joined(separator: " · "))
-                    } else {
-                        Text("Signed in")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            }
-            Spacer()
-            Toggle("", isOn: Binding(get: { providers.isEnabled(provider.id) },
-                                     set: { providers.setEnabled(provider.id, $0) }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-        }
     }
 }

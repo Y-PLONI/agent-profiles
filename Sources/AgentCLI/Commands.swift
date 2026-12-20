@@ -17,20 +17,22 @@ struct Commands {
     func status() throws {
         let now = Date()
         let desktop = claude.activeProfile()
-        let usage = desktop.flatMap(claude.usage(profile:)).map { ClaudeUsageReport($0, now: now) }
+        let provider = desktop.flatMap(claude.thirdPartyProvider(profile:))
+        let usage = provider != nil ? nil : desktop.flatMap(claude.usage(profile:)).map { ClaudeUsageReport($0, now: now) }
         let code = claudeCode.activeProfile()
         let account = codexAccount()
 
         if json {
             return emit([
-                "claude": ["profile": orNull(desktop), "usage": orNull(usage?.json)] as [String: Any],
+                "claude": ["profile": orNull(desktop), "usage": orNull(usage?.json),
+                           "provider": orNull(provider.map(\.jsonID))] as [String: Any],
                 // null is the default account, the plain ~/.claude
                 "claudeCode": ["profile": orNull(code)] as [String: Any],
                 "codex": ["signedIn": account.signedIn, "account": orNull(account.report?.json)] as [String: Any],
             ] as [String: Any])
         }
         var claudeLine = desktop ?? (claude.profiles().isEmpty ? "not set up" : "no active profile")
-        if let usage { claudeLine += ": " + usage.text(now: now) }
+        if let provider { claudeLine += ": " + provider.noLimitText } else if let usage { claudeLine += ": " + usage.text(now: now) }
         context.output([
             row(.claude, claudeLine),
             row(.claudeCLI, code ?? "default"),
@@ -108,15 +110,21 @@ struct Commands {
         var samples: [UsageSample] = []
         if only != .codex {
             let active = claude.activeProfile()
-            let usages = claude.ordered(claude.profiles()).map { ($0, claude.usage(profile: $0)) }
-            samples += usages.compactMap { name, usage in usage.map { UsageSample.claude(name, $0) } }
-            let reports = usages.map { name, usage in (name, usage.map { ClaudeUsageReport($0, now: now) }) }
-            objects[Provider.claude.jsonKey] = reports.map {
-                ["name": $0.0, "active": $0.0 == active, "usage": orNull($0.1?.json)] as [String: Any]
+            // A profile on a provider is billed per use: no limits to report.
+            let usages = claude.ordered(claude.profiles()).map { name in
+                let provider = claude.thirdPartyProvider(profile: name)
+                return (name, provider, provider != nil ? nil : claude.usage(profile: name))
+            }
+            samples += usages.compactMap { name, _, usage in usage.map { UsageSample.claude(name, $0) } }
+            let reports = usages.map { name, provider, usage in (name, provider, usage.map { ClaudeUsageReport($0, now: now) }) }
+            objects[Provider.claude.jsonKey] = reports.map { name, provider, usage in
+                ["name": name, "active": name == active, "usage": orNull(usage?.json),
+                 "provider": orNull(provider.map(\.jsonID))] as [String: Any]
             }
             let width = reports.map { $0.0.count }.max() ?? 0
-            let lines = reports.map { name, usage in
-                name.padding(toLength: width + 2, withPad: " ", startingAt: 0) + (usage?.text(now: now) ?? "no usage seen yet")
+            let lines = reports.map { name, provider, usage in
+                name.padding(toLength: width + 2, withPad: " ", startingAt: 0)
+                    + (provider?.noLimitText ?? usage?.text(now: now) ?? "no usage seen yet")
             }
             sections.append(section(only == nil ? Provider.claude.title : nil, lines))
         }

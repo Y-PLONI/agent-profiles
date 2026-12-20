@@ -10,6 +10,8 @@ final class AppState: ObservableObject {
     let manager: ProfileManager
     let cli: CLIProfileManager
     let claude: ClaudeAppController
+    /// Live usage asked with Claude's own sign-in; nil in preview mode.
+    private let liveUsage: ClaudeLiveUsage?
 
     @Published var profiles: [String] = []
     @Published var activeProfile: String?
@@ -19,6 +21,10 @@ final class AppState: ObservableObject {
     @Published var isSwitching = false
     @Published var allProfiles: [String] = []   // one list: every name, Desktop and/or CLI
     @Published var cliCreated: Set<String> = [] // names that have a CLI config dir
+    @Published var thirdPartyProfiles: Set<String> = [] // Desktop profiles with their own provider setup
+    /// Desktop profiles Claude runs on a provider for: billed per use, so
+    /// they have no limits, no usage to ask for and nothing for History.
+    @Published var thirdPartyProviders: [String: ThirdPartyProvider] = [:]
     @Published var activeCLIProfile: String?    // nil = default ~/.claude
     @Published var cliSetUp = false
     @Published var cliDefaultHidden = false
@@ -41,11 +47,12 @@ final class AppState: ObservableObject {
         manager = ProfileManager(home: home)
         cli = CLIProfileManager(home: home)
         claude = ClaudeAppController(inert: demo)
+        liveUsage = demo ? nil : ClaudeLiveUsage()
         refresh()
         // The usage scan is async, so the menu bar's first frame used to
         // flash the no-data fallback icon. Reading just the active profile's
         // cache here (a handful of small files) keeps launch on the gauge.
-        if let active = activeProfile, let u = manager.usage(profile: active) {
+        if let active = activeProfile, thirdPartyProviders[active] == nil, let u = manager.usage(profile: active) {
             usage[active] = u
         }
         // Scripts in _cli/bin were written by whichever app version ran setup;
@@ -86,6 +93,8 @@ final class AppState: ObservableObject {
         _ = try? manager.prelinkKnownAccounts()
         profiles = manager.profiles()
         activeProfile = manager.activeProfile()
+        thirdPartyProfiles = Set(profiles.filter(manager.hasThirdPartySetup(profile:)))
+        thirdPartyProviders = Self.providers(of: profiles, manager)
         sharedHistoryEnabled = manager.sharedHistoryEnabled
         // One list for both worlds. A profile is "tagged" for a context once its
         // dir exists there; dirs are created on first use. The *login* can never
@@ -184,18 +193,38 @@ final class AppState: ObservableObject {
         cacheWatcher = source
     }
 
-    /// Scans every profile's cache off the main thread; cheap (small files
-    /// only) but not free, so runs are coalesced.
-    func refreshUsage() {
+    nonisolated static func providers(of names: [String], _ manager: ProfileManager) -> [String: ThirdPartyProvider] {
+        var out: [String: ThirdPartyProvider] = [:]
+        for name in names {
+            if let provider = manager.thirdPartyProvider(profile: name) { out[name] = provider }
+        }
+        return out
+    }
+
+    /// Scans every profile's cache off the main thread and asks for live
+    /// numbers where Claude's sign-in allows; the newer reading wins. Profiles
+    /// on a provider have none. Runs are coalesced. `force` (the Refresh
+    /// button) asks again right away.
+    func refreshUsage(force: Bool = false) {
         guard !usageScanRunning else { return }
         usageScanRunning = true
         let names = profiles
         let manager = manager
+        let liveUsage = liveUsage
         Task.detached(priority: .utility) {
-            // One task per profile: the scans are independent file reads.
+            // A provider set up or dropped in Claude shows within a scan.
+            let providers = Self.providers(of: names, manager)
+            // One task per profile: the scans and asks are independent.
             let map = await withTaskGroup(of: (String, ProfileUsage?).self) { group in
-                for name in names {
-                    group.addTask { (name, manager.usage(profile: name)) }
+                for name in names where providers[name] == nil {
+                    group.addTask {
+                        let cached = manager.usage(profile: name)
+                        let live = await liveUsage?.usage(profile: name, login: manager.desktopLogin(profile: name),
+                                                          force: force)
+                        guard let live else { return (name, cached) }
+                        guard let cached else { return (name, live) }
+                        return (name, live.asOf >= cached.asOf ? live : cached)
+                    }
                 }
                 var out: [String: ProfileUsage] = [:]
                 for await (name, usage) in group {
@@ -204,6 +233,7 @@ final class AppState: ObservableObject {
                 return out
             }
             await MainActor.run {
+                self.thirdPartyProviders = providers
                 self.usage = map
                 self.usageScanRunning = false
                 self.lastUsageScan = Date()
@@ -236,9 +266,17 @@ final class AppState: ObservableObject {
     }
 
     func switchTo(_ name: String) {
+        guard !isSwitching else { return }
+        // Asked while Claude still runs: Cancel then changes nothing.
+        var claim: ThirdPartyOwnerChoice?
+        if manager.hasUnclaimedThirdParty {
+            guard let choice = askThirdPartyOwner() else { return }
+            claim = choice
+        }
         run {
             guard await self.claude.quit() else { return self.abortQuitFailed() }
             do {
+                if let claim { try self.claimThirdParty(claim) }
                 if !self.manager.profiles().contains(name) {
                     try self.manager.createProfile(name: name) // CLI-only name used for Desktop — dir on demand
                 }
@@ -256,6 +294,88 @@ final class AppState: ObservableObject {
             // watch for the ids so the combined sidebar needs no detour.
             if self.sharedHistoryEnabled, !self.manager.hasAccountIDs(profile: name) {
                 self.watchForFirstLogin(of: name)
+            }
+        }
+    }
+
+    // MARK: - Third-party provider setups
+
+    enum ThirdPartyOwnerChoice { case profile(String), setAside }
+
+    /// Claude keeps a third-party setup (Foundry, Bedrock, Vertex, a gateway) in
+    /// its own folder, which older versions shared with every profile. Nothing
+    /// records which profile it was made in, so ask rather than guess. Nil on Cancel.
+    private func askThirdPartyOwner() -> ThirdPartyOwnerChoice? {
+        let candidates = manager.ordered(profiles.filter { !manager.hasThirdPartySetup(profile: $0) })
+        let alert = NSAlert()
+        alert.messageText = "Which profile is the third-party setup for?"
+        alert.informativeText = "Claude has a third-party provider setup (such as Microsoft Foundry) "
+            + "from before Agent Profiles kept it per profile, so every profile has been starting on it. "
+            + "The profile you choose keeps it; the others start with their claude.ai sign-in. "
+            + "Set Aside keeps it out of every profile (it is saved in Claude-Profiles/_third-party/_set-aside)."
+        var popup: NSPopUpButton?
+        if !candidates.isEmpty {
+            let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
+            menu.addItems(withTitles: candidates)
+            if let active = activeProfile, candidates.contains(active) { menu.selectItem(withTitle: active) }
+            alert.accessoryView = menu
+            alert.addButton(withTitle: "Keep in This Profile")
+            popup = menu
+        }
+        alert.addButton(withTitle: "Set Aside")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        let buttons: [NSApplication.ModalResponse] = [.alertFirstButtonReturn, .alertSecondButtonReturn, .alertThirdButtonReturn]
+        guard let index = buttons.firstIndex(of: response) else { return nil }
+        switch (popup, index) {
+        case (let popup?, 0): return popup.titleOfSelectedItem.map { .profile($0) } ?? .setAside
+        case (nil, 0), (_?, 1): return .setAside
+        default: return nil
+        }
+    }
+
+    /// Needs Claude quit.
+    private func claimThirdParty(_ choice: ThirdPartyOwnerChoice) throws {
+        switch choice {
+        case .profile(let name):
+            try manager.claimThirdParty(for: name)
+            Notifier.post("Third-party setup kept in “\(name)”", "Other profiles start with their claude.ai sign-in.")
+        case .setAside:
+            let saved = try manager.claimThirdParty(for: nil)
+            Notifier.post("Third-party setup set aside", saved.map { "Saved in \($0.path)" } ?? "")
+        }
+    }
+
+    /// Puts a profile back on its claude.ai sign-in: its third-party setup is
+    /// set aside (kept, not deleted). Claude restarts when the profile is active.
+    func removeThirdPartySetup(_ name: String) {
+        guard !isSwitching else { return }
+        let active = manager.activeProfile() == name
+        let alert = NSAlert()
+        alert.messageText = "Remove the third-party setup from “\(name)”?"
+        alert.informativeText = "“\(name)” will start Claude with its claude.ai sign-in again. "
+            + "The setup is moved to Claude-Profiles/_third-party/_set-aside, not deleted. "
+            + (sharedHistoryEnabled ? "Its sessions stay in the shared history. " : "Its sessions go with it. ")
+            + (active ? "Claude restarts." : "")
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        run {
+            let wasRunning = self.claude.isRunning
+            if active, wasRunning {
+                guard await self.claude.quit() else { return self.abortQuitFailed() }
+            }
+            do {
+                let saved = try self.manager.removeThirdPartySetup(of: name)
+                Notifier.post("“\(name)” uses its claude.ai sign-in", saved.map { "Setup saved in \($0.path)" } ?? "")
+            } catch {
+                Notifier.post("Remove failed", error.localizedDescription)
+            }
+            if active {
+                self.relinkSharedHistoryIfEnabled() // the profile's own account is live again
+                if wasRunning { self.claude.relaunch() }
             }
         }
     }

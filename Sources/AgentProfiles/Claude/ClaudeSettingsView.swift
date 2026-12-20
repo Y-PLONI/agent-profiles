@@ -10,6 +10,17 @@ struct ClaudeSettingsView: View {
 
     var body: some View {
         Form {
+            Section {} header: {
+                let card = state.cardModel
+                ProviderHero(.claude, subtitle: headerSubtitle,
+                             limits: card.noLimit ? [] : card.limits,
+                             note: state.mode == .ready ? card.placeholder : nil,
+                             footnote: state.mode == .ready ? card.subtitle : nil,
+                             refresh: state.mode == .ready ? { state.refreshUsage(force: true) } : nil)
+                    .padding(.bottom, 6)
+                    // Line up with the boxes below; a header is inset.
+                    .padding(.horizontal, -10)
+            }
             if !state.claudeAppFound {
                 Section {
                     Label("Claude.app not found in /Applications or ~/Applications.",
@@ -38,6 +49,16 @@ struct ClaudeSettingsView: View {
         .formStyle(.grouped)
         .disabled(state.isSwitching)
         .onAppear { state.refresh() }
+    }
+
+    /// "3 profiles · Desktop: Work · Claude Code: Personal".
+    private var headerSubtitle: String {
+        guard state.mode == .ready else { return "Not set up yet" }
+        let count = state.allProfiles.count
+        var parts = [count == 1 ? "1 profile" : "\(count) profiles"]
+        if let active = state.activeProfile { parts.append("Desktop: \(active)") }
+        if state.cliSetUp { parts.append("Claude Code: \(state.activeCLIProfile ?? "Default")") }
+        return parts.joined(separator: " · ")
     }
 
     private var setup: some View {
@@ -87,6 +108,7 @@ struct ClaudeSettingsView: View {
                         .truncationMode(.middle)
                     if desktop { tag("Desktop") }
                     if cli { tag("CLI") }
+                    if state.thirdPartyProfiles.contains(name) { tag("Third-party") }
                 }
                 Text(usageLine(name))
                     .font(.caption)
@@ -103,6 +125,10 @@ struct ClaudeSettingsView: View {
                     Button("Use for Claude Code (CLI)") { state.switchCLI(name) }
                 }
                 Button("Rename…") { state.renameProfile(name) }
+                if state.thirdPartyProfiles.contains(name) {
+                    Button("Remove Third-Party Setup…") { state.removeThirdPartySetup(name) }
+                        .help("Start this profile with its claude.ai sign-in again")
+                }
                 Divider()
                 Button("Move Up") { move(index, by: -1) }
                     .disabled(index == 0)

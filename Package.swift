@@ -53,7 +53,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "ProvidersCoreTests",
-        dependencies: ["ProvidersCore"],
+        dependencies: ["PlatformSupport", "ProvidersCore"],
         resources: [.copy("Fixtures")]
     ),
     .testTarget(
@@ -63,7 +63,9 @@ var targets: [Target] = [
     // Claude core tests (Swift Testing — runs on Command Line Tools too).
     .testTarget(
         name: "ClaudeProfilesCoreTests",
-        dependencies: ["ClaudeProfilesCore", "PlatformSupport"]
+        dependencies: ["ClaudeProfilesCore", "PlatformSupport"],
+        // A Chromium SQL disk cache, from scripts/make-sql-cache-fixture.py.
+        resources: [.copy("Fixtures")]
     ),
     // The `agent-profiles` command: status, usage, cost, history and
     // switching from a terminal. Its logic lives in AgentCLI, where the

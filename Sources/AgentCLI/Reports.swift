@@ -155,3 +155,10 @@ struct SavedCodexUsage {
         return profile.displayName + ": " + (error ?? "no usage")
     }
 }
+
+/// A Claude profile on a provider is billed per use and has no limits.
+extension ThirdPartyProvider {
+    var noLimitText: String { "no limit (\(name))" }
+    /// Claude's own name for it in JSON; "other" when the setup names none.
+    var jsonID: String { id ?? "other" }
+}

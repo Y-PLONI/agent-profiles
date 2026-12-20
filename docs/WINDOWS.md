@@ -60,13 +60,35 @@ With `--json`, a failure prints `{"error": "…"}` to stdout and exits 1.
    - CI builds the engine (release) with its Swift runtime DLLs and `dotnet publish`es the tray. The result is one zip artifact to test.
    - Later: an installer, code signing and updates.
 
+## Claude Desktop's data on Windows
+
+Found on a real install (Claude 19.39161.4.0, MSIX, December 2026):
+
+- **Where.** Claude Desktop keeps its data in
+  `%LOCALAPPDATA%\Claude-Data\<package family, lowercased>`, for example
+  `claude_pzs8sxrjxfjjc`, with a README beside it. Earlier MSIX builds kept it
+  virtualized in `%LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\Claude`;
+  Claude leaves only a `.user-data-left…` marker there once it has moved out.
+  Neither is `%APPDATA%\Claude`, so the `Claude` link that profiles switch
+  does not reach it. `ProfileManager.externalDataDirs()` finds these folders,
+  and the active profile reads its usage from them as well (unless the
+  folder is plainly signed in to another organization).
+- **Cache format.** `Cache\Cache_Data` is Chromium's SQL disk cache: an
+  `index` file (`SQLCacheWal3`) and SQLite shards `sqldb0`, `sqldb1`, … in
+  WAL mode, not the simple cache's `*_0` files. `SQLCacheReader` reads it.
+  Claude keeps the shards open, so the engine never opens them in place: it
+  reads each shard that mentions `/usage` with every share flag, copies it
+  with its `-wal` into a private temp folder, reads the copy with the
+  `winsqlite3.dll` that ships with Windows, and deletes the copy.
+- **Keys.** Claude asks for `/usage` with a query (`?via=plan&pace=1`,
+  `?cedar_ember=1&skip_spend=1`); both formats store the same keys.
+
 ## Open questions
 
-- If Claude Desktop on Windows uses Chromium's blockfile cache, `UsageReader`
-  needs a reader for that format before Claude usage shows.
-- An MSIX install keeps Claude's data under
-  `%LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\Claude`.
-  Profile links then have to live there.
+- Switching Claude Desktop profiles cannot work on an install that uses
+  `Claude-Data`: the `Claude` link in `%APPDATA%` is not where Claude looks.
+  Switching there would mean linking `Claude-Data\<package>` itself, which
+  Claude's README asks not to move.
 - Antigravity's sign-in on Windows is probably in Credential Manager (go-keyring).
   It is not read yet.
 - Cursor, OpenCode and Kiro need SQLite, which the Windows Swift build may not
