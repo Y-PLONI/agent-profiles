@@ -20,9 +20,13 @@ public sealed record CardModel(string Id, string Name, string Hex)
     public string? Badge { get; init; }
     public string? Subtitle { get; init; }
     public List<Limit> Limits { get; init; } = [];
-    public List<(string Title, string Value)> Details { get; init; } = [];
+    /// <summary>Lines under the limits; <c>Used</c> is the share of a cap (0-100), drawn as a thin bar.</summary>
+    public List<(string Title, string Value, double? Used)> Details { get; init; } = [];
     public string? Notice { get; init; }
     public bool NoticeIsError { get; init; }
+    public bool NoticeIsWarning { get; init; }
+    /// <summary>Old numbers: the card dims them, as the tray icon does.</summary>
+    public bool IsStale { get; init; }
     /// <summary>Shown instead of the limits when there are none.</summary>
     public string? Placeholder { get; init; }
     public Incident? Incident { get; init; }
@@ -40,7 +44,7 @@ public sealed record CardModel(string Id, string Name, string Hex)
 /// </summary>
 public sealed class PanelWindow : Window
 {
-    public const double PanelWidth = 360;
+    public const double PanelWidth = 340;
     const double FiveHours = 5 * 3600, OneWeek = 7 * 86400;
     const string Overview = "overview";
 
@@ -71,7 +75,7 @@ public sealed class PanelWindow : Window
         Content = new Border
         {
             Margin = new Thickness(12),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(14),
             Background = Theme.Window,
             BorderBrush = Theme.CardBorder,
             BorderThickness = new Thickness(1),
@@ -127,11 +131,11 @@ public sealed class PanelWindow : Window
     {
         content.Children.Clear();
         if (state.Busy is { } busy) Add(PanelParts.Notice(Glyphs.Refresh, busy + "…", Theme.Accent), 0);
-        Add(CostCard.Build(state, Build));
+        if (state.Settings.ShowCost) Add(CostCard.Build(state, Build));
         Add(Switcher());
         if (selected == Overview) Add(OverviewList());
         else BuildProvider();
-        Add(Footer(), 10);
+        Add(Footer());
     }
 
     void Add(UIElement element, double spacing = 14)
@@ -162,7 +166,7 @@ public sealed class PanelWindow : Window
             DashboardURL = "https://claude.ai/settings/usage",
         };
         if (state.Usage?.Claude is not { Count: > 0 })
-            return card with { Placeholder = state.Errors.GetValueOrDefault("usage") ?? L10n.Tr("No Claude Desktop profiles yet. Set them up in Settings.") };
+            return card with { Placeholder = state.Errors.GetValueOrDefault("usage") ?? L10n.Tr("Sign in to Claude Desktop to see its usage here.") };
         if (active?.Usage is not { } usage)
             return card with { Placeholder = L10n.Tr("No usage seen yet. Claude Desktop shows it once it has checked its limits.") };
         var limits = new List<Limit?>
@@ -171,15 +175,26 @@ public sealed class PanelWindow : Window
             Limit.From(L10n.Tr("Weekly"), usage.Weekly, OneWeek),
         };
         limits.AddRange((usage.Scoped ?? []).Select(scoped => Limit.From(L10n.Tr("Weekly · {0}", scoped.Name ?? L10n.Tr("Model")), scoped, OneWeek)));
-        var details = new List<(string, string)>();
+        var details = new List<(string, string, double?)>();
         if (usage.ExtraUsage is { } extra)
         {
-            var spent = extra.Limit is { } cap
-                ? L10n.Tr("{0:0.00} {1} of {2:0.00}", extra.Used, extra.Currency, cap)
-                : $"{extra.Used.ToString("0.00", L10n.Culture)} {extra.Currency}";
-            details.Add((L10n.Tr("Extra usage"), spent));
+            var spent = L10n.Latin(Format.Money(extra.Used, extra.Currency));
+            double? used = null;
+            if (extra.Limit is { } cap)
+            {
+                spent = L10n.Tr("{0} of {1}", spent, L10n.Latin(Format.Money(cap, extra.Currency)));
+                used = Math.Min(100, 100 * extra.Used / Math.Max(cap, 0.01));
+            }
+            details.Add((L10n.Tr("Extra usage"), spent, used));
         }
-        return card with { Subtitle = Format.Updated(usage.AsOf), Limits = limits.OfType<Limit>().ToList(), Details = details };
+        var stale = state.IsStale(usage);
+        var rows = limits.OfType<Limit>().ToList();
+        if (stale) rows = rows.Select(limit => limit.Outdated(DateTimeOffset.Now)).ToList();
+        return card with
+        {
+            Subtitle = Format.Updated(usage.AsOf), Limits = rows, Details = details, IsStale = stale, NoticeIsWarning = stale,
+            Notice = stale ? L10n.Tr("Claude hasn't saved new usage numbers since then, so what's left now is unknown.") : null,
+        };
     }
 
     CardModel CodexCard()
@@ -214,7 +229,7 @@ public sealed class PanelWindow : Window
         // Titles come from the engine in English; known ones are translated, the rest (model names) pass through.
         var limits = (provider.Windows ?? [])
             .Select(window => new Limit(window.Title, window.Left, window.ResetsAt, window.WindowSeconds, window.Group)).ToList();
-        var details = (provider.Details ?? []).Select(detail => (L10n.Tr(detail.Title), detail.Value)).ToList();
+        var details = (provider.Details ?? []).Select(detail => (L10n.Tr(detail.Title), detail.Value, detail.UsedPercent)).ToList();
         return card with
         {
             Limits = limits, Details = details, Notice = provider.Error, NoticeIsError = provider.Error is not null,
@@ -247,8 +262,8 @@ public sealed class PanelWindow : Window
         foreach (var id in ids)
         {
             var on = id == selected;
-            var hex = id switch { "claude" => "#D97757", "codex" => "#4C6EF5", Overview => "#4C8BF5", _ => state.Providers.FirstOrDefault(p => p.Id == id)?.BrandHex ?? "#808080" };
-            var color = on ? Theme.Hex(hex) : Theme.Secondary;
+            var hex = id switch { "claude" => "#D97757", "codex" => "#4C6EF5", _ => state.Providers.FirstOrDefault(p => p.Id == id)?.BrandHex ?? "#808080" };
+            var color = !on ? Theme.Secondary : id == Overview ? Theme.Accent : Theme.Hex(hex);
             var (session, weekly) = state.Headline(id);
             var left = session ?? weekly;
             var shown = left is { } value && state.Settings.ShowUsed ? 100 - value : left;
@@ -275,18 +290,32 @@ public sealed class PanelWindow : Window
                 if (id != Overview) stack.Children.Add(percent);
                 label = stack;
             }
-            var tab = new Border
+            var tab = PanelParts.Capsule(new Border
             {
                 Child = label, Padding = new Thickness(2, compact ? 5 : 6, 2, compact ? 5 : 6), Margin = new Thickness(1),
                 CornerRadius = new CornerRadius(14), Cursor = Cursors.Hand, ToolTip = id == Overview ? L10n.Tr("Overview") : state.Title(id),
                 Background = on ? Theme.Selected : Brushes.Transparent,
                 Effect = on ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Opacity = 0.18 } : null,
-            };
+            });
             var target = id;
-            tab.MouseLeftButtonUp += (_, _) => { selected = target; Build(); };
+            tab.MouseLeftButtonUp += (_, _) => Select(target);
             grid.Children.Add(tab);
         }
-        return new Border { Child = grid, Background = Theme.Track, CornerRadius = new CornerRadius(16), Padding = new Thickness(2) };
+        return PanelParts.Capsule(new Border { Child = grid, Background = Theme.Well, CornerRadius = new CornerRadius(16), Padding = new Thickness(2) });
+    }
+
+    /// <summary>Opens a tab. A provider's tab also picks what the tray icon shows, as on the Mac.</summary>
+    void Select(string id)
+    {
+        selected = id;
+        if (id == Overview)
+        {
+            Build();
+            return;
+        }
+        state.ActiveApp = null; // the pick also overrides the app in front
+        state.Settings.ShowUsageFor = id;
+        state.SettingsChanged(); // rebuilds this panel and redraws the icon
     }
 
     /// <summary>An orange dot on a logo whose provider has an open incident.</summary>
@@ -347,7 +376,7 @@ public sealed class PanelWindow : Window
     {
         var hide = hidePersonal || state.Settings.HidePersonal;
         var brand = Theme.Hex(card.Hex);
-        var panel = new StackPanel();
+        var panel = new StackPanel { Opacity = card.IsStale ? 0.72 : 1 };
 
         var header = new DockPanel { Margin = new Thickness(2, 0, 2, 0) };
         var badge = PanelParts.LogoBadge(card.Id, card.Name, brand, 34, 22);
@@ -366,7 +395,7 @@ public sealed class PanelWindow : Window
         if (card.Badge is { Length: > 0 } plan)
             line.Children.Add(new Border
             {
-                Child = PanelParts.Label(plan, 10, FontWeights.SemiBold, Theme.Secondary), Background = Theme.Track,
+                Child = PanelParts.Label(plan, 10, FontWeights.SemiBold, Theme.Secondary), Background = Theme.Well,
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight,
             });
@@ -389,7 +418,8 @@ public sealed class PanelWindow : Window
         }
         if (card.Notice is { } text)
         {
-            var notice = PanelParts.Notice(card.NoticeIsError ? Glyphs.Warning : Glyphs.Info, text, card.NoticeIsError ? Theme.Red : Theme.Secondary);
+            var notice = PanelParts.Notice(card.NoticeIsError || card.NoticeIsWarning ? Glyphs.Warning : Glyphs.Info, text,
+                                           card.NoticeIsError ? Theme.Red : card.NoticeIsWarning ? Theme.Warning : Theme.Secondary);
             notice.Margin = new Thickness(0, 10, 0, 0);
             panel.Children.Add(notice);
         }
@@ -419,7 +449,7 @@ public sealed class PanelWindow : Window
             if (card.Details.Count > 0)
             {
                 if (card.Limits.Count > 0) limits.Children.Add(PanelParts.Divider(new Thickness(0, 14, 0, 10)));
-                foreach (var (title, value) in card.Details) limits.Children.Add(DetailRow(title, value));
+                foreach (var (title, value, used) in card.Details) limits.Children.Add(DetailRow(title, value, used, state.Settings.ShowUsed));
             }
             var box = PanelParts.Card(limits, padding: 14);
             box.Margin = new Thickness(0, 10, 0, 0);
@@ -463,7 +493,7 @@ public sealed class PanelWindow : Window
             DockPanel.SetDock(resetElement, Dock.Right);
             bottom.Children.Add(resetElement);
         }
-        var share = PanelParts.Label(Format.Share(limit.Left, settings.ShowUsed), 12, FontWeights.Medium);
+        var share = PanelParts.Label(Format.Share(limit, settings.ShowUsed), 12, FontWeights.Medium);
         share.HorizontalAlignment = HorizontalAlignment.Left;
         bottom.Children.Add(interactive
             ? Toggle(share, settings.ShowUsed ? L10n.Tr("Show what's left") : L10n.Tr("Show what's used"), () => settings.ShowUsed = !settings.ShowUsed)
@@ -502,15 +532,24 @@ public sealed class PanelWindow : Window
         }
     }
 
-    static UIElement DetailRow(string title, string value)
+    /// <summary>"Extra usage        $12.40 of $50.00", with a thin bar when capped.</summary>
+    static UIElement DetailRow(string title, string value, double? used, bool showUsed)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var row = new DockPanel();
         var text = PanelParts.Label(value, 12, FontWeights.SemiBold);
         if (!Rtl.HasHebrew(value)) Rtl.Ltr(text); // a price from the engine, "$3.20"
         DockPanel.SetDock(text, Dock.Right);
         row.Children.Add(text);
         row.Children.Add(PanelParts.Label(title, 12, FontWeights.Medium, Theme.Secondary));
-        return row;
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        stack.Children.Add(row);
+        if (used is { } share)
+        {
+            var bar = PanelParts.Bar(100 - share, Theme.Bar(new Limit(title, 100 - share, null).Level), 4, showUsed);
+            bar.Margin = new Thickness(0, 5, 0, 0);
+            stack.Children.Add(bar);
+        }
+        return stack;
     }
 
     // MARK: Accounts
@@ -691,7 +730,7 @@ public sealed class PanelWindow : Window
             tiles.Add(PanelParts.ActionTile(Glyphs.Chart, L10n.Tr("Dashboard"), () => { Hide(); Shell.Open(url); }));
         tiles.Add(PanelParts.ActionTile(Glyphs.Picture, L10n.Tr("Copy Image"), () => CopyImage(card)));
         tiles.Add(PanelParts.ActionTile(Glyphs.Sliders, L10n.Tr("Manage"), ShowSettings));
-        var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-3, 0, -3, 0) };
+        var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-4, 0, -4, 0) };
         foreach (var tile in tiles) row.Children.Add(tile);
         return row;
     }
@@ -807,7 +846,8 @@ public sealed class PanelWindow : Window
             return TooltipLine(name, limit);
         }));
         var target = card.Id;
-        return PanelParts.Clickable(row, () => { selected = target; Build(); }, tooltip.Length > 0 ? tooltip : null, padding: new Thickness(8, 7, 8, 7));
+        row.Opacity = card.IsStale ? 0.7 : 1;
+        return PanelParts.Clickable(row, () => Select(target), tooltip.Length > 0 ? tooltip : null, padding: new Thickness(8, 7, 8, 7));
     }
 
     /// <summary>Short labels for the meters: "5h", "Wk", "Mo", "Day", else the first word.</summary>

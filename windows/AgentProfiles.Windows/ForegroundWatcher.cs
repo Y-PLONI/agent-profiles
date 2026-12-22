@@ -50,13 +50,40 @@ public sealed class ForegroundWatcher : IDisposable
         }
         if (path is null) return null;
         var file = Path.GetFileName(path).ToLowerInvariant();
-        // Claude Code's claude.exe shares the name; only Claude Desktop's install counts.
-        if (file == "claude.exe" && (path.Contains(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase)
-                                     || path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)))
-            return "claude";
+        if (file == "claude.exe" && IsClaudeDesktop(path)) return "claude";
         if (file is "chatgpt.exe" or "codex.exe") return "codex";
         if (file == "antigravity.exe") return "antigravity";
         return null;
+    }
+
+    // Claude Code's claude.exe shares the name; only Claude Desktop's install counts.
+    static bool IsClaudeDesktop(string path) =>
+        path.Contains(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase)
+        || path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+
+    static (DateTime At, bool Running) claudeDesktop;
+
+    /// <summary>Whether Claude Desktop is running, looked up at most every 30 seconds.</summary>
+    public static bool ClaudeDesktopRunning()
+    {
+        if (DateTime.UtcNow - claudeDesktop.At < TimeSpan.FromSeconds(30)) return claudeDesktop.Running;
+        var running = false;
+        foreach (var process in Process.GetProcessesByName("claude"))
+        {
+            using (process)
+            {
+                try
+                {
+                    running |= process.MainModule?.FileName is { } path && IsClaudeDesktop(path);
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // gone, or another user's process
+                }
+            }
+        }
+        claudeDesktop = (DateTime.UtcNow, running);
+        return running;
     }
 
     [DllImport("user32.dll")]

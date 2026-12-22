@@ -8,7 +8,9 @@ namespace AgentProfiles.Windows;
 
 /// <summary>
 /// The notification-area icon: two bars, the session window on top and the
-/// weekly one below, like the Mac menu bar icon. The tooltip carries the numbers.
+/// weekly one below, drawn as the Mac menu bar icon (UsageIcon.swift): one ink,
+/// dark or light with the taskbar, dimmed for old or missing numbers. The
+/// tooltip carries the numbers.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
@@ -37,8 +39,7 @@ public sealed class TrayIcon : IDisposable
         Update(null, null, "Agent Profiles");
     }
 
-    /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>;
-    /// their color always follows what is left.</summary>
+    /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>.</summary>
     public void Update(double? session, double? weekly, string tooltip, bool showUsed = false)
     {
         var next = Render(session, weekly, showUsed);
@@ -54,15 +55,24 @@ public sealed class TrayIcon : IDisposable
 
     public static Icon Render(double? session, double? weekly, bool showUsed)
     {
-        const int size = 32;
+        // Drawn at the size the taskbar shows (16 px at 100%, 20 at 125%), so nothing is resampled.
+        var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
+        // The Mac's meters are 15×6 and 15×4 with 3 between them, snapped here to whole pixels.
+        var scale = size / 16.0;
+        int Pixels(double units) => (int)Math.Round(units * scale, MidpointRounding.AwayFromZero);
+        int width = Pixels(15), top = Pixels(6), gap = Pixels(3), bottom = Pixels(4), line = Math.Max(1, Pixels(1));
+        var x = (size - width) / 2;
+        var y = (size - top - gap - bottom) / 2;
+        // Old or failed numbers arrive as unknown, and dim the icon as on the Mac.
+        var dimmed = session is null && weekly is null;
         using var bitmap = new Bitmap(size, size);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.Clear(Color.Transparent);
-            var track = Theme.TaskbarIsLight ? Color.FromArgb(70, 0, 0, 0) : Color.FromArgb(90, 255, 255, 255);
-            DrawBar(graphics, new RectangleF(2, 6, 28, 8), session, track, showUsed);
-            DrawBar(graphics, new RectangleF(2, 18, 28, 8), weekly, track, showUsed);
+            DrawBar(graphics, new RectangleF(x, y, width, top), line, session, dimmed, showUsed);
+            DrawBar(graphics, new RectangleF(x, y + top + gap, width, bottom), line, weekly, dimmed, showUsed);
         }
         var handle = bitmap.GetHicon();
         try
@@ -75,21 +85,26 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
-    static void DrawBar(Graphics graphics, RectangleF bounds, double? left, Color track, bool showUsed)
+    /// <summary>A faint track, a 1 pt outline, and a square-ended fill clipped to the capsule.</summary>
+    static void DrawBar(Graphics graphics, RectangleF bounds, float line, double? left, bool dimmed, bool showUsed)
     {
-        using (var path = Rounded(bounds))
-        using (var brush = new SolidBrush(track))
+        var ink = Theme.TaskbarIsLight ? Color.Black : Color.White;
+        Color Ink(double alpha) => Color.FromArgb((int)Math.Round(alpha * 255), ink);
+        using var path = Rounded(bounds);
+        using (var brush = new SolidBrush(Ink(dimmed ? 0.18 : 0.28)))
             graphics.FillPath(brush, path);
+        var inner = RectangleF.Inflate(bounds, -line / 2, -line / 2);
+        using (var outline = Rounded(inner))
+        using (var pen = new Pen(Ink(dimmed ? 0.28 : 0.44), line))
+            graphics.DrawPath(pen, outline);
         if (left is not { } value) return;
         var shown = Math.Clamp(showUsed ? 100 - value : value, 0, 100);
         if (shown <= 0) return;
-        var fill = new RectangleF(bounds.X, bounds.Y, Math.Max(bounds.Height, bounds.Width * (float)(shown / 100)), bounds.Height);
-        var color = value <= 10 ? Color.FromArgb(232, 72, 64)
-            : value <= 25 ? Color.FromArgb(240, 176, 40)
-            : Theme.TaskbarIsLight ? Color.FromArgb(30, 30, 30) : Color.White;
-        using (var path = Rounded(fill))
-        using (var brush = new SolidBrush(color))
+        var filled = (float)Math.Max(1, Math.Round(bounds.Width * shown / 100));
+        graphics.SetClip(new RectangleF(bounds.X, bounds.Y, filled, bounds.Height));
+        using (var brush = new SolidBrush(Ink(dimmed ? 0.55 : 1)))
             graphics.FillPath(brush, path);
+        graphics.ResetClip();
     }
 
     static GraphicsPath Rounded(RectangleF bounds)

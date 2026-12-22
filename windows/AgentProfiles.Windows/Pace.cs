@@ -21,6 +21,17 @@ public sealed record Limit(string Title, double? Left, DateTimeOffset? ResetsAt,
     public static Limit? From(string title, UsageWindow? window, double? windowSeconds = null, string? group = null) =>
         window is null ? null : new Limit(title, window.Left, window.ResetsAt, window.WindowSeconds ?? windowSeconds, group);
 
+    /// <summary>The share last reported, kept while <see cref="Left"/> is unknown because that report is too old.</summary>
+    public double? LastSeen { get; init; }
+
+    /// <summary>
+    /// A report too old to say what is left now. Its figure and reset time stay
+    /// only while its window hasn't reset since.
+    /// </summary>
+    public Limit Outdated(DateTimeOffset now) =>
+        ResetsAt is { } reset && reset <= now ? this with { Left = null, ResetsAt = null }
+        : this with { Left = null, LastSeen = Left };
+
     public Pace Pace(DateTimeOffset now) => new(Left, ResetsAt, WindowSeconds, now);
 
     /// <summary>The verdict from the level alone, for accounts not in use, where a burn rate would describe a past session.</summary>

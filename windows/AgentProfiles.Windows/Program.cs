@@ -20,6 +20,11 @@ public static class Program
             Snapshot(path, rest.FirstOrDefault(word => !word.StartsWith("--")), rest.Contains("--cost-history"));
             return;
         }
+        if (args is ["--snapshot-settings", var target, .. var page])
+        {
+            Snapshot(target, page.FirstOrDefault(), costHistory: false, settingsWindow: true);
+            return;
+        }
         using var single = new Mutex(initiallyOwned: true, @"Local\AgentProfiles.Windows", out var first);
         if (!first) return;
 
@@ -80,11 +85,12 @@ public static class Program
     }
 
     /// <summary>
-    /// Reads everything once, saves the panel on <paramref name="tab"/> as a PNG and
-    /// quits, without a tray icon and alongside a running tray. For screenshots;
-    /// AGENT_PROFILES_ENGINE can point it at sample data.
+    /// Reads everything once, saves the panel on <paramref name="tab"/> (or the
+    /// Settings page of that name) as a PNG and quits, without a tray icon and
+    /// alongside a running tray. For screenshots; AGENT_PROFILES_ENGINE can point
+    /// it at sample data.
     /// </summary>
-    static void Snapshot(string path, string? tab, bool costHistory)
+    static void Snapshot(string path, string? tab, bool costHistory, bool settingsWindow = false)
     {
         L10n.Configure(Settings.Load().Language);
         Rtl.Initialize();
@@ -95,7 +101,8 @@ public static class Program
         {
             await state.LoadProviderInfosAsync();
             await state.RefreshAsync(force: true);
-            if (tab == "settings") new SettingsWindow(state).SaveSnapshot(Path.GetFullPath(path));
+            if (settingsWindow) new SettingsWindow(state).SaveSnapshot(Path.GetFullPath(path), tab);
+            else if (tab == "settings") new SettingsWindow(state).SaveSnapshot(Path.GetFullPath(path));
             else new PanelWindow(state).SaveSnapshot(Path.GetFullPath(path), tab);
             app.Shutdown();
         });

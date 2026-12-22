@@ -24,6 +24,8 @@ public sealed class Settings
     public bool ResetAsClock { get; set; }
     /// <summary>Email addresses masked in the panel, for screen sharing.</summary>
     public bool HidePersonal { get; set; }
+    /// <summary>The estimated cost card at the top of the panel, as on the Mac.</summary>
+    public bool ShowCost { get; set; } = true;
     /// <summary>The cost card's period: "today", "yesterday" or "last30Days".</summary>
     public string CostPeriod { get; set; } = "today";
     /// <summary>The cost card shows the 30-day chart and the costliest models.</summary>

@@ -75,6 +75,8 @@ For a screenshot, or to check a change without the tray, `AgentProfiles.exe --sn
 saves the panel on that tab (`claude`, `codex`, `overview` or a provider's id) as a PNG and
 quits. It runs next to a running tray; `--cost-history` opens the cost chart for that run only.
 With `AGENT_PROFILES_ENGINE` pointing at a stub that prints sample JSON, it shows no real accounts.
+`--snapshot-settings settings.png [page]` does the same for the Settings window, saving the sidebar and
+the whole of one page (`general`, `tray`, `claude`, `codex`, a provider's id or `about`).
 
 On macOS and Linux, `dotnet build windows/AgentProfiles.Windows` compiles the
 tray (`EnableWindowsTargeting`), but it only runs on Windows.
