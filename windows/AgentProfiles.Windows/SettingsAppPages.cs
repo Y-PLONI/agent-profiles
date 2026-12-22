@@ -60,6 +60,15 @@ public sealed partial class SettingsWindow
             state.Settings.EnabledProviders.Count == 0
                 ? L10n.Tr("Turn on another provider under Providers in the sidebar to show it here.") : null,
             ProviderTiles()));
+        Add(SettingsParts.Section(L10n.Tr("Icon"), null,
+            SettingsParts.SwitchRow(L10n.Tr("Show percentage as the icon"),
+                L10n.Tr("The number takes the bars' place: the taskbar has no room for both."),
+                state.Settings.ShowPercent, on => Change(() => state.Settings.ShowPercent = on)),
+            state.Settings.ShowPercent
+                ? SettingsParts.Row(L10n.Tr("Percentage shows"), null, PanelParts.Segments(
+                    [("session", L10n.Tr("Session")), ("weekly", L10n.Tr("Weekly")), ("tighter", L10n.Tr("Whichever is lower"))],
+                    state.Settings.PercentMetric, key => Change(() => state.Settings.PercentMetric = key)))
+                : null));
         Add(SettingsParts.Section(L10n.Tr("Switch Automatically"), null,
             SettingsParts.SwitchRow(L10n.Tr("Follow the active app"),
                 L10n.Tr("Bringing Claude, ChatGPT/Codex or Antigravity to the front switches the icon to it."),
@@ -88,7 +97,7 @@ public sealed partial class SettingsWindow
         row.Children.Add(large);
 
         // The icon itself, on a patch of the taskbar's color: its bars are drawn for that, not for this page.
-        using var icon = TrayIcon.Render(session, weekly, used);
+        using var icon = TrayIcon.Render(session, weekly, used, state.Settings.ShowPercent ? state.Settings.PercentMetric : null);
         var taskbar = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         taskbar.Children.Add(new Border
         {

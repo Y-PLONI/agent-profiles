@@ -161,7 +161,7 @@ public sealed class PanelWindow : Window
         var card = new CardModel("claude", "Claude", "#D97757")
         {
             Account = active?.Name,
-            Badge = active is null ? null : cli == active.Name ? "Desktop · CLI" : "Desktop",
+            Badge = active is null ? null : cli == active.Name ? L10n.Tr("Desktop") + " · CLI" : L10n.Tr("Desktop"),
             Incident = state.IncidentFor("claude"),
             DashboardURL = "https://claude.ai/settings/usage",
         };
@@ -397,7 +397,9 @@ public sealed class PanelWindow : Window
             {
                 Child = PanelParts.Label(plan, 10, FontWeights.SemiBold, Theme.Secondary), Background = Theme.Well,
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight,
+                VerticalAlignment = VerticalAlignment.Center,
+                // A plan's name reads left to right; a translated tag follows the panel.
+                FlowDirection = plan.Any(letter => letter is >= '\u0590' and <= '\u05FF') ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
             });
         titles.Children.Add(line);
         var account = card.Account is { Length: > 0 } name ? L10n.Latin(Format.Personal(name, hide)) : null;

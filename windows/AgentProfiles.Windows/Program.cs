@@ -61,7 +61,7 @@ public static class Program
                                     L10n.Tr("Session: {0}", Format.Share(session, used)),
                                     L10n.Tr("Weekly: {0}", Format.Share(weekly, used)));
             if (state.Busy is { } busy) lines = busy + "…";
-            tray.Update(session, weekly, lines, used);
+            tray.Update(session, weekly, lines, used, state.Settings.ShowPercent ? state.Settings.PercentMetric : null);
         }
 
         tray.Clicked += panel.Toggle;

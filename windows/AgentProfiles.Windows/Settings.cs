@@ -20,6 +20,10 @@ public sealed class Settings
     public bool FollowActiveApp { get; set; } = true;
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
+    /// <summary>The tray icon shows a number instead of the two bars; the Mac has room for it beside them.</summary>
+    public bool ShowPercent { get; set; }
+    /// <summary>Which window the number is of: "session", "weekly" or "tighter", as on the Mac.</summary>
+    public string PercentMetric { get; set; } = "session";
     /// <summary>Resets as a clock time ("Resets 15:40") instead of a countdown.</summary>
     public bool ResetAsClock { get; set; }
     /// <summary>Email addresses masked in the panel, for screen sharing.</summary>

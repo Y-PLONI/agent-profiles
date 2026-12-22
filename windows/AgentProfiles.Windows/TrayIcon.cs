@@ -39,10 +39,11 @@ public sealed class TrayIcon : IDisposable
         Update(null, null, "Agent Profiles");
     }
 
-    /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>.</summary>
-    public void Update(double? session, double? weekly, string tooltip, bool showUsed = false)
+    /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>.
+    /// With a <paramref name="metric"/>, its percentage is drawn instead of the bars.</summary>
+    public void Update(double? session, double? weekly, string tooltip, bool showUsed = false, string? metric = null)
     {
-        var next = Render(session, weekly, showUsed);
+        var next = Render(session, weekly, showUsed, metric);
         icon.Icon = next;
         current?.Dispose();
         current = next;
@@ -53,7 +54,15 @@ public sealed class TrayIcon : IDisposable
     public void Notify(string title, string text, bool error = false) =>
         icon.ShowBalloonTip(5000, title, text, error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
 
-    public static Icon Render(double? session, double? weekly, bool showUsed)
+    /// <summary>The share the number shows, falling back to the other window as the Mac does.</summary>
+    static double? Metric(string metric, double? session, double? weekly) => metric switch
+    {
+        "weekly" => weekly ?? session,
+        "tighter" => session is { } a && weekly is { } b ? Math.Min(a, b) : session ?? weekly,
+        _ => session ?? weekly,
+    };
+
+    public static Icon Render(double? session, double? weekly, bool showUsed, string? metric = null)
     {
         // Drawn at the size the taskbar shows (16 px at 100%, 20 at 125%), so nothing is resampled.
         var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
@@ -71,8 +80,16 @@ public sealed class TrayIcon : IDisposable
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.Clear(Color.Transparent);
-            DrawBar(graphics, new RectangleF(x, y, width, top), line, session, dimmed, showUsed);
-            DrawBar(graphics, new RectangleF(x, y + top + gap, width, bottom), line, weekly, dimmed, showUsed);
+            // Unknown numbers keep the dimmed bars: there is nothing to write.
+            if (metric is not null && Metric(metric, session, weekly) is { } share)
+            {
+                DrawNumber(graphics, size, Math.Clamp(showUsed ? 100 - share : share, 0, 100));
+            }
+            else
+            {
+                DrawBar(graphics, new RectangleF(x, y, width, top), line, session, dimmed, showUsed);
+                DrawBar(graphics, new RectangleF(x, y + top + gap, width, bottom), line, weekly, dimmed, showUsed);
+            }
         }
         var handle = bitmap.GetHicon();
         try
@@ -83,6 +100,24 @@ public sealed class TrayIcon : IDisposable
         {
             DestroyIcon(handle);
         }
+    }
+
+    /// <summary>The whole percent, as large as the icon holds.</summary>
+    static void DrawNumber(Graphics graphics, int size, double share)
+    {
+        using var path = new GraphicsPath();
+        using var family = new FontFamily("Segoe UI");
+        path.AddString(Math.Round(share, MidpointRounding.AwayFromZero).ToString("0"), family, (int)FontStyle.Bold, 100,
+                       PointF.Empty, StringFormat.GenericTypographic);
+        var text = path.GetBounds();
+        var scale = Math.Min(size / text.Width, size * 0.82f / text.Height);
+        using var fit = new Matrix();
+        fit.Translate((size - text.Width * scale) / 2, (size - text.Height * scale) / 2);
+        fit.Scale(scale, scale);
+        fit.Translate(-text.X, -text.Y);
+        path.Transform(fit);
+        using var brush = new SolidBrush(Theme.TaskbarIsLight ? Color.Black : Color.White);
+        graphics.FillPath(brush, path);
     }
 
     /// <summary>A faint track, a 1 pt outline, and a square-ended fill clipped to the capsule.</summary>
