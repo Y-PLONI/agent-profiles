@@ -166,7 +166,9 @@ public sealed partial class SettingsWindow
         var hide = state.Settings.HidePersonal;
         var who = codex?.Account?.Email ?? codex?.Account?.Name;
         var subtitle = who is not null ? L10n.Tr("Signed in as {0}", L10n.Latin(Format.Personal(who, hide)))
-            : codex is null ? L10n.Tr("Loading usage…") : L10n.Tr("Not signed in");
+            : codex is null ? L10n.Tr("Loading usage…")
+            // Usage with no account is a sign-in that hasn't been saved yet, not a signed-out Codex.
+            : codex.Error is null ? L10n.Tr("Signed in on this PC") : L10n.Tr("Not signed in");
         if (codex?.Plan is { Length: > 0 } plan) subtitle += " · " + char.ToUpperInvariant(plan[0]) + plan[1..];
         var note = codex?.Error ?? (codex is null ? state.Errors.GetValueOrDefault("usage") ?? L10n.Tr("Loading usage…")
                                                   : L10n.Tr("No usage limits reported."));

@@ -31,14 +31,14 @@ providers = [("gemini", "Gemini", "#4285F4"), ("antigravity", "Antigravity", "#3
 command = [word for word in sys.argv[1:] if not word.startswith("--")]
 
 if command == ["list"]:
-    answer = {"claude": [], "claudeCode": [{"name": None, "active": True}], "codex": [account]}
+    answer = {"claude": [], "claudeCode": [{"name": None, "active": True}], "codex": []}
 elif command == ["status"]:
     answer = {"claude": {"profile": None, "sharedHistory": False, "sharedHistoryState": "unknown"}}
 elif command[:1] == ["usage"]:
     claude = {"session": window(42, 18_000, hours=2), "weekly": window(18, 604_800, days=4),
-              "scoped": [], "extraUsage": None, "asOf": at()}
+              "scoped": [{**window(3, 604_800, days=5, hours=23), "name": "Fable"}], "extraUsage": None, "asOf": at()}
     answer = {"claude": [{"name": "", "active": True, "usage": claude}],
-              "codex": {"account": account, "plan": "pro", "session": window(28, 18_000, hours=2),
+              "codex": {"account": None, "plan": "pro", "session": window(28, 18_000, hours=2),
                         "weekly": window(46, 604_800, days=3), "additional": [], "fetchedAt": at()},
               "codexAccounts": []}
 elif command == ["providers"]:

@@ -256,7 +256,8 @@ static class SettingsParts
         if (limits.Count > 0)
         {
             var tiles = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-4, 14, -4, 0) };
-            foreach (var limit in limits.Take(3)) tiles.Children.Add(RingTile(limit, showUsed, clock));
+            // Three side by side leave no room for text next to a ring, so it goes under it.
+            foreach (var limit in limits.Take(3)) tiles.Children.Add(RingTile(limit, showUsed, clock, limits.Count > 2));
             panel.Children.Add(tiles);
         }
         else if (note is not null)
@@ -295,13 +296,14 @@ static class SettingsParts
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 8, 9, 8),
     };
 
-    static UIElement RingTile(Limit limit, bool showUsed, bool clock)
+    static UIElement RingTile(Limit limit, bool showUsed, bool clock, bool stacked)
     {
-        var row = new DockPanel();
+        var row = new DockPanel { LastChildFill = true };
         var shown = limit.Left is { } left && showUsed ? 100 - left : limit.Left;
         var ring = Ring(shown ?? 0, Theme.Bar(limit.Pace(DateTimeOffset.Now).Verdict), Theme.Track, 44, 4.5, Format.Percent(shown));
-        ring.Margin = new Thickness(0, 0, 8, 0);
-        DockPanel.SetDock(ring, Dock.Left);
+        ring.Margin = stacked ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 8, 0);
+        ring.HorizontalAlignment = HorizontalAlignment.Center;
+        DockPanel.SetDock(ring, stacked ? Dock.Top : Dock.Left);
         row.Children.Add(ring);
 
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -309,6 +311,14 @@ static class SettingsParts
         if (limit.Group is { } group) texts.Children.Add(PanelParts.Secondary(L10n.Tr(group), 10, wrap: false));
         texts.Children.Add(PanelParts.Secondary(limit.LastSeen is null && Format.Reset(limit.ResetsAt, clock) is { } next ? next : Format.Share(limit, showUsed),
                                                   10.5, wrap: false));
+        // Long names and times wrap rather than being cut off.
+        foreach (TextBlock text in texts.Children)
+        {
+            text.TextWrapping = TextWrapping.Wrap;
+            if (!stacked) continue;
+            text.TextAlignment = TextAlignment.Center;
+            text.HorizontalAlignment = HorizontalAlignment.Center;
+        }
         row.Children.Add(texts);
 
         var tile = Well(row);
