@@ -40,7 +40,7 @@ public sealed class TrayIcon : IDisposable
     }
 
     /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>.
-    /// With a <paramref name="metric"/>, its percentage is drawn instead of the bars.</summary>
+    /// With a <paramref name="metric"/>, its percentage is drawn above them.</summary>
     public void Update(double? session, double? weekly, string tooltip, bool showUsed = false, string? metric = null)
     {
         var next = Render(session, weekly, showUsed, metric);
@@ -62,10 +62,10 @@ public sealed class TrayIcon : IDisposable
         _ => session ?? weekly,
     };
 
-    public static Icon Render(double? session, double? weekly, bool showUsed, string? metric = null)
+    public static Icon Render(double? session, double? weekly, bool showUsed, string? metric = null, int? pixels = null)
     {
         // Drawn at the size the taskbar shows (16 px at 100%, 20 at 125%), so nothing is resampled.
-        var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
+        var size = pixels ?? Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
         // The Mac's meters are 15×6 and 15×4 with 3 between them, snapped here to whole pixels.
         var scale = size / 16.0;
         int Pixels(double units) => (int)Math.Round(units * scale, MidpointRounding.AwayFromZero);
@@ -83,7 +83,13 @@ public sealed class TrayIcon : IDisposable
             // Unknown numbers keep the dimmed bars: there is nothing to write.
             if (metric is not null && Metric(metric, session, weekly) is { } share)
             {
-                DrawNumber(graphics, size, Math.Clamp(showUsed ? 100 - share : share, 0, 100));
+                // The Mac has the meters and the number side by side; a square icon stacks them.
+                var bar = Math.Max(2, Pixels(2.4));
+                var between = Math.Max(1, Pixels(1));
+                var meters = size - 2 * bar - between;
+                DrawNumber(graphics, size, meters - between, Math.Clamp(showUsed ? 100 - share : share, 0, 100));
+                DrawThinBar(graphics, new Rectangle(0, meters, size, bar), session, showUsed);
+                DrawThinBar(graphics, new Rectangle(0, meters + bar + between, size, bar), weekly, showUsed);
             }
             else
             {
@@ -102,17 +108,30 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
-    /// <summary>The whole percent, as large as the icon holds.</summary>
-    static void DrawNumber(Graphics graphics, int size, double share)
+    /// <summary>Two or three pixels high: a track and a solid fill, with no room for an outline.</summary>
+    static void DrawThinBar(Graphics graphics, Rectangle bounds, double? left, bool showUsed)
+    {
+        var ink = Theme.TaskbarIsLight ? Color.Black : Color.White;
+        using (var track = new SolidBrush(Color.FromArgb(90, ink)))
+            graphics.FillRectangle(track, bounds);
+        if (left is not { } value) return;
+        var shown = Math.Clamp(showUsed ? 100 - value : value, 0, 100);
+        if (shown <= 0) return;
+        using var fill = new SolidBrush(ink);
+        graphics.FillRectangle(fill, bounds.X, bounds.Y, (int)Math.Max(1, Math.Round(bounds.Width * shown / 100)), bounds.Height);
+    }
+
+    /// <summary>The whole percent, as large as the space above the meters holds.</summary>
+    static void DrawNumber(Graphics graphics, int size, int height, double share)
     {
         using var path = new GraphicsPath();
         using var family = new FontFamily("Segoe UI");
         path.AddString(Math.Round(share, MidpointRounding.AwayFromZero).ToString("0"), family, (int)FontStyle.Bold, 100,
                        PointF.Empty, StringFormat.GenericTypographic);
         var text = path.GetBounds();
-        var scale = Math.Min(size / text.Width, size * 0.82f / text.Height);
+        var scale = Math.Min(size / text.Width, height / text.Height);
         using var fit = new Matrix();
-        fit.Translate((size - text.Width * scale) / 2, (size - text.Height * scale) / 2);
+        fit.Translate((size - text.Width * scale) / 2, (height - text.Height * scale) / 2);
         fit.Scale(scale, scale);
         fit.Translate(-text.X, -text.Y);
         path.Transform(fit);

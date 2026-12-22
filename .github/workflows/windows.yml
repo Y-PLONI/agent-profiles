@@ -107,6 +107,9 @@ jobs:
           Set-Content "$settings\windows-settings.json" '{ "ShowPercent": false }'
           Render 'he' 'settings-tray-bars' @('--snapshot-settings', 'tray')
           Remove-Item "$settings\windows-settings.json"
+          $sheet = Join-Path $shots 'tray-icon.png'
+          Start-Process $app -ArgumentList '--snapshot-tray', "`"$sheet`"" -Wait
+          if (-not (Test-Path $sheet)) { throw 'the tray icon sheet was not drawn' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -20,6 +20,11 @@ public static class Program
             Snapshot(path, rest.FirstOrDefault(word => !word.StartsWith("--")), rest.Contains("--cost-history"));
             return;
         }
+        if (args is ["--snapshot-tray", var sheet])
+        {
+            TraySheet(sheet);
+            return;
+        }
         if (args is ["--snapshot-settings", var target, .. var page])
         {
             Snapshot(target, page.FirstOrDefault(), costHistory: false, settingsWindow: true);
@@ -32,6 +37,13 @@ public static class Program
         L10n.Configure(Settings.Load().Language);
         Rtl.Initialize();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Written down rather than shown in .NET's error box, which says nothing a user can act on.
+        System.Windows.Forms.Application.ThreadException += (_, e) => Log(e.Exception);
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            Log(e.Exception);
+            e.Handled = true;
+        };
         var state = new AppState();
         using var tray = new TrayIcon();
         using var foreground = new ForegroundWatcher();
@@ -64,8 +76,8 @@ public static class Program
             tray.Update(session, weekly, lines, used, state.Settings.ShowPercent ? state.Settings.PercentMetric : null);
         }
 
-        tray.Clicked += panel.Toggle;
-        tray.OpenSettings += ShowSettings;
+        tray.Clicked += () => app.Dispatcher.BeginInvoke(panel.Toggle);
+        tray.OpenSettings += () => app.Dispatcher.BeginInvoke(ShowSettings);
         tray.RefreshRequested += () => _ = state.RefreshAsync(force: true);
         tray.QuitRequested += app.Shutdown;
         panel.OpenSettings += ShowSettings;
@@ -107,5 +119,50 @@ public static class Program
             app.Shutdown();
         });
         app.Run();
+    }
+
+    /// <summary>Where errors go: %APPDATA%\AgentProfiles\errors.log, started over once it grows large.</summary>
+    static void Log(Exception exception)
+    {
+        try
+        {
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentProfiles");
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "errors.log");
+            if (File.Exists(file) && new FileInfo(file).Length > 200_000) File.Delete(file);
+            File.AppendAllText(file, $"{DateTime.Now:s} {exception}{Environment.NewLine}");
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Nowhere to write it: the app carries on all the same.
+        }
+    }
+
+    /// <summary>The tray icon enlarged, at each taskbar scale, with and without the number:
+    /// <c>--snapshot-tray file.png</c>, to check it stays readable.</summary>
+    static void TraySheet(string path)
+    {
+        int[] sizes = [16, 20, 24, 32];
+        (double Session, double Weekly, string? Metric)[] states =
+            [(72, 35, null), (72, 35, "weekly"), (8, 64, "session"), (100, 100, "session")];
+        const int cell = 160;
+        using var sheet = new System.Drawing.Bitmap(cell * sizes.Length, cell * states.Length);
+        using (var graphics = System.Drawing.Graphics.FromImage(sheet))
+        {
+            graphics.Clear(Theme.TaskbarIsLight ? System.Drawing.Color.FromArgb(238, 238, 238) : System.Drawing.Color.FromArgb(31, 31, 31));
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            for (var row = 0; row < states.Length; row++)
+                for (var column = 0; column < sizes.Length; column++)
+                {
+                    var (session, weekly, metric) = states[row];
+                    var size = sizes[column];
+                    using var icon = TrayIcon.Render(session, weekly, false, metric, size);
+                    using var drawn = icon.ToBitmap();
+                    var shown = size * (cell / 32);
+                    graphics.DrawImage(drawn, column * cell + (cell - shown) / 2, row * cell + (cell - shown) / 2, shown, shown);
+                }
+        }
+        sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 }

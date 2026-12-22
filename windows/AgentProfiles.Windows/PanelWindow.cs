@@ -97,18 +97,29 @@ public sealed class PanelWindow : Window
         state.Changed += () => { if (IsVisible) Build(); };
     }
 
+    bool opening;
+
     public void Toggle()
     {
+        if (opening) return;
         if (IsVisible)
         {
             Hide();
             return;
         }
-        selected = state.DisplayedId;
-        Build();
-        Show();
-        Place();
-        Activate();
+        opening = true;
+        try
+        {
+            selected = state.DisplayedId;
+            Build();
+            Show();
+            Place();
+            Activate();
+        }
+        finally
+        {
+            opening = false;
+        }
         _ = state.RefreshAsync();
     }
 

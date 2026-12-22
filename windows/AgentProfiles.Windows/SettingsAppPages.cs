@@ -61,8 +61,8 @@ public sealed partial class SettingsWindow
                 ? L10n.Tr("Turn on another provider under Providers in the sidebar to show it here.") : null,
             ProviderTiles()));
         Add(SettingsParts.Section(L10n.Tr("Icon"), null,
-            SettingsParts.SwitchRow(L10n.Tr("Show percentage as the icon"),
-                L10n.Tr("The number takes the bars' place: the taskbar has no room for both."),
+            SettingsParts.SwitchRow(L10n.Tr("Show percentage in the icon"),
+                L10n.Tr("The number sits above the two bars."),
                 state.Settings.ShowPercent, on => Change(() => state.Settings.ShowPercent = on)),
             state.Settings.ShowPercent
                 ? SettingsParts.Row(L10n.Tr("Percentage shows"), null, PanelParts.Segments(
@@ -96,11 +96,16 @@ public sealed partial class SettingsWindow
             "tighter" => (L10n.Tr("Whichever is lower"), Math.Min(session, weekly)),
             _ => (L10n.Tr("Session"), session),
         };
-        var number = PanelParts.Label((used ? 100 - share : share).ToString("0"), 28, FontWeights.Bold);
+        var number = PanelParts.Label((used ? 100 - share : share).ToString("0"), 24, FontWeights.Bold);
         number.HorizontalAlignment = HorizontalAlignment.Center;
+        if (percent)
+        {
+            bars.Children.Insert(0, number);
+            ((FrameworkElement)bars.Children[1]).Margin = new Thickness(0, 4, 0, 0);
+        }
         var large = new Border
         {
-            Child = percent ? new Grid { Width = 45, Height = 35, Children = { number } } : bars, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
+            Child = bars, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
             Margin = new Thickness(0, 0, 14, 0), FlowDirection = FlowDirection.LeftToRight,
         };
         DockPanel.SetDock(large, Dock.Left);
@@ -130,15 +135,14 @@ public sealed partial class SettingsWindow
         var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         if (percent)
         {
-            legend.Children.Add(LegendLine(L10n.Tr("Percentage shows"), metric + " · " + Format.Share(share, used)));
+            var first = LegendLine(L10n.Tr("Percentage shows"), metric + " · " + Format.Share(share, used));
+            first.Margin = new Thickness(0, 0, 0, 7);
+            legend.Children.Add(first);
         }
-        else
-        {
-            legend.Children.Add(LegendLine(L10n.Tr("Top bar"), L10n.Tr("Session") + " · " + Format.Share(session, used)));
-            var second = LegendLine(L10n.Tr("Bottom bar"), L10n.Tr("Weekly") + " · " + Format.Share(weekly, used));
-            second.Margin = new Thickness(0, 7, 0, 0);
-            legend.Children.Add(second);
-        }
+        legend.Children.Add(LegendLine(L10n.Tr("Top bar"), L10n.Tr("Session") + " · " + Format.Share(session, used)));
+        var second = LegendLine(L10n.Tr("Bottom bar"), L10n.Tr("Weekly") + " · " + Format.Share(weekly, used));
+        second.Margin = new Thickness(0, 7, 0, 0);
+        legend.Children.Add(second);
         row.Children.Add(legend);
         return new Border { Child = row, Padding = new Thickness(12, 14, 12, 14) };
     }
