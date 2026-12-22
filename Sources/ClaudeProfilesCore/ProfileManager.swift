@@ -48,8 +48,54 @@ public final class ProfileManager: Sendable {
         self.home = home.standardizedFileURL
     }
 
-    public var claudeDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude") }
-    public var profilesDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude-Profiles") }
+    /// The folder Claude Desktop runs from, which becomes the link to the
+    /// active profile. Claude Desktop for Windows (MSIX, late 2026) keeps it
+    /// at `%LOCALAPPDATA%\Claude-Data\<package family, lowercased>` and
+    /// accepts a link there; everywhere else it is `<appData>/Claude`.
+    public var claudeDir: URL {
+        if let root = claudeDataRoot { return root.appendingPathComponent(Self.dataFolderName(in: root)) }
+        return legacyClaudeDir
+    }
+
+    /// Where profiles live. Beside Claude's data folder in `Claude-Data` on
+    /// Windows: the package writes straight through to disk only inside
+    /// `Claude-Data` (its manifest exempts it from file virtualization), so a
+    /// profile anywhere else could get its writes diverted into the package.
+    public var profilesDir: URL {
+        claudeDataRoot?.appendingPathComponent("Claude-Profiles") ?? legacyProfilesDir
+    }
+
+    var legacyClaudeDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude") }
+    var legacyProfilesDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude-Profiles") }
+
+    /// `%LOCALAPPDATA%\Claude-Data` once Claude Desktop has made it; nil
+    /// before that and off Windows.
+    var claudeDataRoot: URL? {
+        guard let local = PlatformPaths.localAppData(home: home) else { return nil }
+        let root = local.appendingPathComponent("Claude-Data")
+        return itemType(root) == .typeDirectory ? root : nil
+    }
+
+    /// Package families Claude Desktop has shipped under; Claude names its
+    /// data folder after the family it runs as, lowercased.
+    static let packageFamilies = ["claude_pzs8sxrjxfjjc", "anthropicpbc.claude_fnn82j28hfe8t"]
+
+    /// The data folder's name in `root`: a known family's folder that is
+    /// there, else any folder named like a family, else the main family's.
+    static func dataFolderName(in root: URL) -> String {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).map { $0.lowercased() }
+        if let known = packageFamilies.first(where: names.contains) { return known }
+        return names.sorted().first(where: isFamilyName) ?? packageFamilies[0]
+    }
+
+    /// `name_publisherid`, the shape Claude checks: [a-z0-9.-]+_[a-z0-9]+.
+    static func isFamilyName(_ name: String) -> Bool {
+        let parts = name.split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return false }
+        let lower = Set("abcdefghijklmnopqrstuvwxyz0123456789")
+        return parts[0].allSatisfy { lower.contains($0) || $0 == "." || $0 == "-" } && parts[1].allSatisfy(lower.contains)
+    }
     public var sharedDir: URL { profilesDir.appendingPathComponent("_shared-sessions") }
     /// Claude Desktop's data dir for a third-party provider (Foundry, Bedrock,
     /// Vertex, a gateway). Claude decides at launch whether to run on one from
@@ -227,7 +273,8 @@ public final class ProfileManager: Sendable {
 
         switch claudeDirState() {
         case .realDirectory:
-            try fm.moveItem(at: claudeDir, to: dest)
+            // A rename, never a copy: Claude's data can be many gigabytes.
+            try DirectoryLink.moveFolder(claudeDir, to: dest)
         case .missing:
             try fm.createDirectory(at: dest, withIntermediateDirectories: true)
         case .symlink, .otherFile:
@@ -237,6 +284,22 @@ public final class ProfileManager: Sendable {
         try stowThirdParty(owner: name, known: true) // the setup Claude had goes with its data
         try pointThirdPartyDir(for: name)
         if itemExists(autoSetupDisabledFile) { try fm.removeItem(at: autoSetupDisabledFile) }
+        removeLegacyLink()
+    }
+
+    /// Before Claude moved to `Claude-Data`, Windows profiles linked
+    /// `%APPDATA%\Claude` into `%APPDATA%\Claude-Profiles`. Claude no longer
+    /// reads there, so that link is dropped, with its profile folder only
+    /// when nothing is in it. Anything with data stays where it is.
+    func removeLegacyLink() {
+        guard claudeDataRoot != nil, isSymlink(legacyClaudeDir),
+              let target = try? DirectoryLink.destination(of: legacyClaudeDir),
+              target.deletingLastPathComponent().standardizedFileURL.path == legacyProfilesDir.standardizedFileURL.path
+        else { return }
+        try? DirectoryLink.remove(at: legacyClaudeDir)
+        if isRealDirectory(target), (try? fm.contentsOfDirectory(atPath: target.path))?.isEmpty == true {
+            try? fm.removeItem(at: target)
+        }
     }
 
     public func switchTo(name: String) throws {
@@ -769,9 +832,53 @@ public final class ProfileManager: Sendable {
 
     /// Last usage-limit numbers Claude Desktop saw for this profile's account,
     /// read from the profile's own HTTP cache. Nil when nothing is cached.
+    ///
+    /// The active profile also reads Claude's data folder outside `claudeDir`
+    /// (see `externalDataDirs`), unless that folder is plainly another
+    /// account's: it is where Claude Desktop for Windows records what it sees.
     public func usage(profile name: String) -> ProfileUsage? {
         let dir = profilesDir.appendingPathComponent(name)
-        return UsageReader.usage(inProfileDir: dir, orgIDs: orgIDs(of: dir))
+        let ids = orgIDs(of: dir)
+        var found = [UsageReader.usage(inProfileDir: dir, orgIDs: ids)]
+        if name == activeProfile() {
+            for external in externalDataDirs() {
+                let externalIDs = orgIDs(of: external)
+                guard ids.isEmpty || externalIDs.isEmpty || !ids.isDisjoint(with: externalIDs) else { continue }
+                found.append(UsageReader.usage(inProfileDir: external, orgIDs: ids.isEmpty ? externalIDs : ids))
+            }
+        }
+        return found.compactMap { $0 }.max { $0.asOf < $1.asOf }
+    }
+
+    /// Folders where Claude Desktop keeps its data instead of `claudeDir`.
+    /// Claude Desktop for Windows (MSIX) moved it in late 2026 to
+    /// `%LOCALAPPDATA%\Claude-Data\<package family, lowercased>`, with a
+    /// README beside it; earlier MSIX builds kept it virtualized in the
+    /// package's `LocalCache\Roaming\Claude`. The `Claude` link this app
+    /// switches doesn't reach either, so they hold whichever account Claude
+    /// Desktop is signed in to. Empty off Windows. `localAppData` is for tests.
+    public func externalDataDirs(localAppData: URL? = nil) -> [URL] {
+        guard let local = localAppData ?? PlatformPaths.localAppData(home: home) else { return [] }
+        var candidates: [URL] = []
+        let dataRoot = local.appendingPathComponent("Claude-Data")
+        // Once profiles are set up there, Claude's folder is the profile link
+        // itself, and the profiles beside it are not Claude's: neither is outside.
+        let managed = [claudeDir, profilesDir].map { $0.standardizedFileURL.path.lowercased() }
+        for name in ((try? fm.contentsOfDirectory(atPath: dataRoot.path)) ?? []).sorted() where !name.hasPrefix(".") {
+            let dir = dataRoot.appendingPathComponent(name)
+            if managed.contains(dir.standardizedFileURL.path.lowercased()), !isRealDirectory(claudeDir) { continue }
+            candidates.append(dir)
+        }
+        let packages = local.appendingPathComponent("Packages")
+        for name in ((try? fm.contentsOfDirectory(atPath: packages.path)) ?? []).sorted()
+        where name.lowercased().hasPrefix("claude_") {
+            candidates.append(packages.appendingPathComponent(name).appendingPathComponent("LocalCache/Roaming/Claude"))
+        }
+        // A data folder Claude has used has a config or a cache; a marker-only one doesn't.
+        return candidates.filter {
+            isRealDirectory($0.appendingPathComponent("Cache"))
+                || itemType($0.appendingPathComponent("config.json")) == .typeRegular
+        }
     }
 
     /// What a live usage lookup needs from a profile: Claude's sealed sign-in
