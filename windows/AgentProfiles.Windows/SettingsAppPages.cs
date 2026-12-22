@@ -88,9 +88,19 @@ public sealed partial class SettingsWindow
         var lower = PanelParts.Bar(weekly, Theme.Text, 11, used);
         lower.Margin = new Thickness(0, 8, 0, 0);
         bars.Children.Add(lower);
+        // With the percentage on, the icon is that number, so the preview shows it too.
+        var percent = state.Settings.ShowPercent;
+        var (metric, share) = state.Settings.PercentMetric switch
+        {
+            "weekly" => (L10n.Tr("Weekly"), weekly),
+            "tighter" => (L10n.Tr("Whichever is lower"), Math.Min(session, weekly)),
+            _ => (L10n.Tr("Session"), session),
+        };
+        var number = PanelParts.Label((used ? 100 - share : share).ToString("0"), 28, FontWeights.Bold);
+        number.HorizontalAlignment = HorizontalAlignment.Center;
         var large = new Border
         {
-            Child = bars, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
+            Child = percent ? new Grid { Width = 45, Height = 35, Children = { number } } : bars, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
             Margin = new Thickness(0, 0, 14, 0), FlowDirection = FlowDirection.LeftToRight,
         };
         DockPanel.SetDock(large, Dock.Left);
@@ -118,10 +128,17 @@ public sealed partial class SettingsWindow
         row.Children.Add(taskbar);
 
         var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        legend.Children.Add(LegendLine(L10n.Tr("Top bar"), L10n.Tr("Session") + " · " + Format.Share(session, used)));
-        var second = LegendLine(L10n.Tr("Bottom bar"), L10n.Tr("Weekly") + " · " + Format.Share(weekly, used));
-        second.Margin = new Thickness(0, 7, 0, 0);
-        legend.Children.Add(second);
+        if (percent)
+        {
+            legend.Children.Add(LegendLine(L10n.Tr("Percentage shows"), metric + " · " + Format.Share(share, used)));
+        }
+        else
+        {
+            legend.Children.Add(LegendLine(L10n.Tr("Top bar"), L10n.Tr("Session") + " · " + Format.Share(session, used)));
+            var second = LegendLine(L10n.Tr("Bottom bar"), L10n.Tr("Weekly") + " · " + Format.Share(weekly, used));
+            second.Margin = new Thickness(0, 7, 0, 0);
+            legend.Children.Add(second);
+        }
         row.Children.Add(legend);
         return new Border { Child = row, Padding = new Thickness(12, 14, 12, 14) };
     }
