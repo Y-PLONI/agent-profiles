@@ -62,7 +62,7 @@ public sealed partial class SettingsWindow
             ProviderTiles()));
         Add(SettingsParts.Section(L10n.Tr("Icon"), null,
             SettingsParts.SwitchRow(L10n.Tr("Show percentage in the icon"),
-                L10n.Tr("The number sits above the two bars."),
+                L10n.Tr("The number is a second tray icon next to the bars. If you don't see it, drag it out of the hidden icons (^)."),
                 state.Settings.ShowPercent, on => Change(() => state.Settings.ShowPercent = on)),
             state.Settings.ShowPercent
                 ? SettingsParts.Row(L10n.Tr("Percentage shows"), null, PanelParts.Segments(
@@ -88,7 +88,7 @@ public sealed partial class SettingsWindow
         var lower = PanelParts.Bar(weekly, Theme.Text, 11, used);
         lower.Margin = new Thickness(0, 8, 0, 0);
         bars.Children.Add(lower);
-        // With the percentage on, the icon is that number, so the preview shows it too.
+        // The number stands left of the bars, as the two tray icons do.
         var percent = state.Settings.ShowPercent;
         var (metric, share) = state.Settings.PercentMetric switch
         {
@@ -96,34 +96,44 @@ public sealed partial class SettingsWindow
             "tighter" => (L10n.Tr("Whichever is lower"), Math.Min(session, weekly)),
             _ => (L10n.Tr("Session"), session),
         };
-        var number = PanelParts.Label((used ? 100 - share : share).ToString("0"), 24, FontWeights.Bold);
-        number.HorizontalAlignment = HorizontalAlignment.Center;
+        var meters = new StackPanel { Orientation = Orientation.Horizontal };
         if (percent)
         {
-            bars.Children.Insert(0, number);
-            ((FrameworkElement)bars.Children[1]).Margin = new Thickness(0, 4, 0, 0);
+            var number = PanelParts.Label((used ? 100 - share : share).ToString("0"), 24, FontWeights.Bold);
+            number.VerticalAlignment = VerticalAlignment.Center;
+            number.Margin = new Thickness(0, 0, 10, 0);
+            meters.Children.Add(number);
         }
+        meters.Children.Add(bars);
         var large = new Border
         {
-            Child = bars, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
+            Child = meters, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 9, 9, 9),
             Margin = new Thickness(0, 0, 14, 0), FlowDirection = FlowDirection.LeftToRight,
         };
         DockPanel.SetDock(large, Dock.Left);
         row.Children.Add(large);
 
-        // The icon itself, on a patch of the taskbar's color: its bars are drawn for that, not for this page.
-        using var icon = TrayIcon.Render(session, weekly, used, state.Settings.ShowPercent ? state.Settings.PercentMetric : null);
+        // The icons themselves, on a patch of the taskbar's color: they are drawn for that, not for this page.
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
+        void Show(System.Drawing.Icon icon) => icons.Children.Add(new Image
+        {
+            Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty,
+                                                                                BitmapSizeOptions.FromEmptyOptions()),
+            Width = 16, Height = 16, Margin = new Thickness(3, 0, 3, 0),
+        });
+        if (percent && TrayIcon.Share(state.Settings.PercentMetric, session, weekly, used) is { } value)
+        {
+            using var drawnNumber = TrayIcon.RenderNumber(value);
+            Show(drawnNumber);
+        }
+        using var drawnBars = TrayIcon.Render(session, weekly, used);
+        Show(drawnBars);
         var taskbar = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         taskbar.Children.Add(new Border
         {
-            Child = new Image
-            {
-                Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty,
-                                                                                    BitmapSizeOptions.FromEmptyOptions()),
-                Width = 16, Height = 16, FlowDirection = FlowDirection.LeftToRight,
-            },
+            Child = icons,
             Background = Theme.Hex(Theme.TaskbarIsLight ? "#EEEEEE" : "#1F1F1F"), CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(9, 5, 9, 5), HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(6, 5, 6, 5), HorizontalAlignment = HorizontalAlignment.Center,
         });
         var caption = PanelParts.Secondary(L10n.Tr("Preview"), 10);
         caption.HorizontalAlignment = HorizontalAlignment.Center;

@@ -20,7 +20,7 @@ public sealed class Settings
     public bool FollowActiveApp { get; set; } = true;
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
-    /// <summary>The tray icon shows a number above its two bars; the Mac has it beside them.
+    /// <summary>A number beside the bars, as on the Mac: a second tray icon, since each is square.
     /// On unless turned off, as the Mac's percentage is.</summary>
     public bool ShowPercent { get; set; } = true;
     /// <summary>Which window the number is of: "session", "weekly" or "tighter", as on the Mac.</summary>

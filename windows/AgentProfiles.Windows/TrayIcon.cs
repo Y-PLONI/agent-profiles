@@ -7,15 +7,19 @@ using Forms = System.Windows.Forms;
 namespace AgentProfiles.Windows;
 
 /// <summary>
-/// The notification-area icon: two bars, the session window on top and the
+/// The notification-area icons: two bars, the session window on top and the
 /// weekly one below, drawn as the Mac menu bar icon (UsageIcon.swift): one ink,
-/// dark or light with the taskbar, dimmed for old or missing numbers. The
-/// tooltip carries the numbers.
+/// dark or light with the taskbar, dimmed for old or missing numbers. The Mac
+/// writes a percentage beside them; a tray icon is square, so the number is a
+/// second icon next to the bars. The tooltip carries the numbers.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
     readonly Forms.NotifyIcon icon = new() { Visible = true, Text = "Agent Profiles" };
     Icon? current;
+    // Created after the bars: Windows puts a newer icon to the left, where the Mac has the number.
+    readonly Forms.NotifyIcon number = new() { Text = "Agent Profiles" };
+    Icon? currentNumber;
 
     public event Action? Clicked;
     public event Action? OpenSettings;
@@ -24,10 +28,12 @@ public sealed class TrayIcon : IDisposable
 
     public TrayIcon()
     {
-        icon.MouseUp += (_, e) =>
+        void Click(object? sender, Forms.MouseEventArgs e)
         {
             if (e.Button == Forms.MouseButtons.Left) Clicked?.Invoke();
-        };
+        }
+        icon.MouseUp += Click;
+        number.MouseUp += Click;
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add(L10n.Tr("Open"), null, (_, _) => Clicked?.Invoke());
         menu.Items.Add(L10n.Tr("Refresh"), null, (_, _) => RefreshRequested?.Invoke());
@@ -36,36 +42,53 @@ public sealed class TrayIcon : IDisposable
         menu.Items.Add(L10n.Tr("Quit Agent Profiles"), null, (_, _) => QuitRequested?.Invoke());
         Rtl.Apply(menu);
         icon.ContextMenuStrip = menu;
+        number.ContextMenuStrip = menu;
         Update(null, null, "Agent Profiles");
     }
 
     /// <summary>The bars fill by what is left, or by what is used when <paramref name="showUsed"/>.
-    /// With a <paramref name="metric"/>, its percentage is drawn above them.</summary>
+    /// With a <paramref name="metric"/>, its percentage shows in an icon of its own.</summary>
     public void Update(double? session, double? weekly, string tooltip, bool showUsed = false, string? metric = null)
     {
-        var next = Render(session, weekly, showUsed, metric);
+        var next = Render(session, weekly, showUsed);
         icon.Icon = next;
         current?.Dispose();
         current = next;
         // Windows cuts tooltips at 127 characters.
-        icon.Text = tooltip.Length > 127 ? tooltip[..126] + "…" : tooltip;
+        var text = tooltip.Length > 127 ? tooltip[..126] + "…" : tooltip;
+        icon.Text = text;
+        number.Text = text;
+        // Off, or nothing to write yet: the bars stand alone.
+        if (metric is null || Share(metric, session, weekly, showUsed) is not { } share)
+        {
+            number.Visible = false;
+            return;
+        }
+        var drawn = RenderNumber(share);
+        number.Icon = drawn;
+        currentNumber?.Dispose();
+        currentNumber = drawn;
+        number.Visible = true;
     }
 
     public void Notify(string title, string text, bool error = false) =>
         icon.ShowBalloonTip(5000, title, text, error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
 
-    /// <summary>The share the number shows, falling back to the other window as the Mac does.</summary>
-    static double? Metric(string metric, double? session, double? weekly) => metric switch
+    /// <summary>The number's value: the chosen window, falling back to the other one as the Mac does.</summary>
+    public static double? Share(string metric, double? session, double? weekly, bool showUsed)
     {
-        "weekly" => weekly ?? session,
-        "tighter" => session is { } a && weekly is { } b ? Math.Min(a, b) : session ?? weekly,
-        _ => session ?? weekly,
-    };
+        var left = metric switch
+        {
+            "weekly" => weekly ?? session,
+            "tighter" => session is { } a && weekly is { } b ? Math.Min(a, b) : session ?? weekly,
+            _ => session ?? weekly,
+        };
+        return left is { } value ? Math.Clamp(showUsed ? 100 - value : value, 0, 100) : null;
+    }
 
-    public static Icon Render(double? session, double? weekly, bool showUsed, string? metric = null, int? pixels = null)
+    /// <summary>The two bars.</summary>
+    public static Icon Render(double? session, double? weekly, bool showUsed, int? pixels = null) => Draw(pixels, (graphics, size) =>
     {
-        // Drawn at the size the taskbar shows (16 px at 100%, 20 at 125%), so nothing is resampled.
-        var size = pixels ?? Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
         // The Mac's meters are 15×6 and 15×4 with 3 between them, snapped here to whole pixels.
         var scale = size / 16.0;
         int Pixels(double units) => (int)Math.Round(units * scale, MidpointRounding.AwayFromZero);
@@ -74,28 +97,40 @@ public sealed class TrayIcon : IDisposable
         var y = (size - top - gap - bottom) / 2;
         // Old or failed numbers arrive as unknown, and dim the icon as on the Mac.
         var dimmed = session is null && weekly is null;
+        DrawBar(graphics, new RectangleF(x, y, width, top), line, session, dimmed, showUsed);
+        DrawBar(graphics, new RectangleF(x, y + top + gap, width, bottom), line, weekly, dimmed, showUsed);
+    });
+
+    /// <summary>The whole percent, as large as the icon holds.</summary>
+    public static Icon RenderNumber(double share, int? pixels = null) => Draw(pixels, (graphics, size) =>
+    {
+        using var path = new GraphicsPath();
+        using var family = new FontFamily("Segoe UI");
+        path.AddString(Math.Round(share, MidpointRounding.AwayFromZero).ToString("0"), family, (int)FontStyle.Bold, 100,
+                       PointF.Empty, StringFormat.GenericTypographic);
+        var text = path.GetBounds();
+        // Two digits fill the width; the height limit keeps a single digit from towering over them.
+        var scale = Math.Min(size / text.Width, size * 0.75f / text.Height);
+        using var fit = new Matrix();
+        fit.Translate((size - text.Width * scale) / 2, (size - text.Height * scale) / 2);
+        fit.Scale(scale, scale);
+        fit.Translate(-text.X, -text.Y);
+        path.Transform(fit);
+        using var brush = new SolidBrush(Theme.TaskbarIsLight ? Color.Black : Color.White);
+        graphics.FillPath(brush, path);
+    });
+
+    static Icon Draw(int? pixels, Action<Graphics, int> draw)
+    {
+        // Drawn at the size the taskbar shows (16 px at 100%, 20 at 125%), so nothing is resampled.
+        var size = pixels ?? Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
         using var bitmap = new Bitmap(size, size);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.Clear(Color.Transparent);
-            // Unknown numbers keep the dimmed bars: there is nothing to write.
-            if (metric is not null && Metric(metric, session, weekly) is { } share)
-            {
-                // The Mac has the meters and the number side by side; a square icon stacks them.
-                var bar = Math.Max(2, Pixels(2.4));
-                var between = Math.Max(1, Pixels(1));
-                var meters = size - 2 * bar - between;
-                DrawNumber(graphics, size, meters - between, Math.Clamp(showUsed ? 100 - share : share, 0, 100));
-                DrawThinBar(graphics, new Rectangle(0, meters, size, bar), session, showUsed);
-                DrawThinBar(graphics, new Rectangle(0, meters + bar + between, size, bar), weekly, showUsed);
-            }
-            else
-            {
-                DrawBar(graphics, new RectangleF(x, y, width, top), line, session, dimmed, showUsed);
-                DrawBar(graphics, new RectangleF(x, y + top + gap, width, bottom), line, weekly, dimmed, showUsed);
-            }
+            draw(graphics, size);
         }
         var handle = bitmap.GetHicon();
         try
@@ -106,37 +141,6 @@ public sealed class TrayIcon : IDisposable
         {
             DestroyIcon(handle);
         }
-    }
-
-    /// <summary>Two or three pixels high: a track and a solid fill, with no room for an outline.</summary>
-    static void DrawThinBar(Graphics graphics, Rectangle bounds, double? left, bool showUsed)
-    {
-        var ink = Theme.TaskbarIsLight ? Color.Black : Color.White;
-        using (var track = new SolidBrush(Color.FromArgb(90, ink)))
-            graphics.FillRectangle(track, bounds);
-        if (left is not { } value) return;
-        var shown = Math.Clamp(showUsed ? 100 - value : value, 0, 100);
-        if (shown <= 0) return;
-        using var fill = new SolidBrush(ink);
-        graphics.FillRectangle(fill, bounds.X, bounds.Y, (int)Math.Max(1, Math.Round(bounds.Width * shown / 100)), bounds.Height);
-    }
-
-    /// <summary>The whole percent, as large as the space above the meters holds.</summary>
-    static void DrawNumber(Graphics graphics, int size, int height, double share)
-    {
-        using var path = new GraphicsPath();
-        using var family = new FontFamily("Segoe UI");
-        path.AddString(Math.Round(share, MidpointRounding.AwayFromZero).ToString("0"), family, (int)FontStyle.Bold, 100,
-                       PointF.Empty, StringFormat.GenericTypographic);
-        var text = path.GetBounds();
-        var scale = Math.Min(size / text.Width, height / text.Height);
-        using var fit = new Matrix();
-        fit.Translate((size - text.Width * scale) / 2, (height - text.Height * scale) / 2);
-        fit.Scale(scale, scale);
-        fit.Translate(-text.X, -text.Y);
-        path.Transform(fit);
-        using var brush = new SolidBrush(Theme.TaskbarIsLight ? Color.Black : Color.White);
-        graphics.FillPath(brush, path);
     }
 
     /// <summary>A faint track, a 1 pt outline, and a square-ended fill clipped to the capsule.</summary>
@@ -176,6 +180,9 @@ public sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        number.Visible = false;
+        number.Dispose();
+        currentNumber?.Dispose();
         icon.Visible = false;
         icon.Dispose();
         current?.Dispose();

@@ -55,7 +55,7 @@ With `--json`, a failure prints `{"error": "…"}` to stdout and exits 1.
    - Claude Code: a `claude.cmd` shim on PATH in place of the POSIX one.
    - Codex sign-in: in a console window, with file credential storage.
 3. **Tray app.**
-   - Tray icon: two bars (session, weekly); the tooltip carries the numbers.
+   - Tray icon: two bars (session, weekly), with the percentage as a second icon beside them; the tooltip carries the numbers. Windows 11 may put a new icon in the hidden icons at first, and lets each one be dragged.
    - Panel by the tray, laid out like the Mac's: a cost ring with the 30-day chart and the costliest models, provider tabs with their logos (and All, once More Providers are on), usage cards with pace and status-page incidents (each can be hidden until it is resolved, or all turned off in Settings), accounts to switch to, an action row (Copy Image puts the card on the clipboard with email addresses masked) and a footer.
    - Settings window, toasts and launch at sign-in.
 4. **Shipping.**

@@ -145,8 +145,9 @@ public static class Program
         int[] sizes = [16, 20, 24, 32];
         (double Session, double Weekly, string? Metric)[] states =
             [(72, 35, null), (72, 35, "weekly"), (8, 64, "session"), (100, 100, "session")];
+        // Each cell holds the pair as the tray does: the number, then the bars.
         const int cell = 160;
-        using var sheet = new System.Drawing.Bitmap(cell * sizes.Length, cell * states.Length);
+        using var sheet = new System.Drawing.Bitmap(cell * 2 * sizes.Length, cell * states.Length);
         using (var graphics = System.Drawing.Graphics.FromImage(sheet))
         {
             graphics.Clear(Theme.TaskbarIsLight ? System.Drawing.Color.FromArgb(238, 238, 238) : System.Drawing.Color.FromArgb(31, 31, 31));
@@ -157,10 +158,20 @@ public static class Program
                 {
                     var (session, weekly, metric) = states[row];
                     var size = sizes[column];
-                    using var icon = TrayIcon.Render(session, weekly, false, metric, size);
-                    using var drawn = icon.ToBitmap();
                     var shown = size * (cell / 32);
-                    graphics.DrawImage(drawn, column * cell + (cell - shown) / 2, row * cell + (cell - shown) / 2, shown, shown);
+                    void Put(System.Drawing.Icon icon, int slot)
+                    {
+                        using var drawn = icon.ToBitmap();
+                        graphics.DrawImage(drawn, (column * 2 + slot) * cell + (cell - shown) / 2,
+                                           row * cell + (cell - shown) / 2, shown, shown);
+                    }
+                    if (metric is not null && TrayIcon.Share(metric, session, weekly, false) is { } share)
+                    {
+                        using var number = TrayIcon.RenderNumber(share, size);
+                        Put(number, 0);
+                    }
+                    using var bars = TrayIcon.Render(session, weekly, false, size);
+                    Put(bars, 1);
                 }
         }
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);

@@ -149,7 +149,7 @@ public static class HebrewStrings
         ["Desktop"] = "אפליקציה",
         ["Icon"] = "סמל",
         ["Show percentage in the icon"] = "הצגת אחוז בסמל",
-        ["The number sits above the two bars."] = "המספר מוצג מעל שני הפסים.",
+        ["The number is a second tray icon next to the bars. If you don't see it, drag it out of the hidden icons (^)."] = "המספר מוצג בסמל נוסף במגש, ליד הפסים. אם הוא לא נראה, גררו אותו מתוך הסמלים המוסתרים (^).",
         ["Percentage shows"] = "האחוז המוצג",
         ["Whichever is lower"] = "המכסה שנותר בה פחות",
         ["Sign in to Claude Desktop to see its usage here."] = "יש להתחבר ל־Claude Desktop כדי לראות כאן את נתוני השימוש.",
