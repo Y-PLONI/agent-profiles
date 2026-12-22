@@ -21,8 +21,9 @@ public sealed class Settings
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
     /// <summary>A number beside the bars, as on the Mac: a second tray icon, since each is square.
-    /// On unless turned off, as the Mac's percentage is.</summary>
-    public bool ShowPercent { get; set; } = true;
+    /// Off unless turned on, unlike the Mac: Windows hides a new icon in the overflow,
+    /// and the two can be dragged apart.</summary>
+    public bool ShowPercent { get; set; }
     /// <summary>Which window the number is of: "session", "weekly" or "tighter", as on the Mac.</summary>
     public string PercentMetric { get; set; } = "session";
     /// <summary>Resets as a clock time ("Resets 15:40") instead of a countdown.</summary>

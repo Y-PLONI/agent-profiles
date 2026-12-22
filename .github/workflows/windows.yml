@@ -102,10 +102,10 @@ jobs:
               Render $language "settings-$page" @('--snapshot-settings', $page)
             }
           }
-          # The tray page with the percentage turned off, on a runner that has no settings of its own.
+          # The tray page with the percentage turned on, on a runner that has no settings of its own.
           $settings = New-Item -ItemType Directory -Force "$env:APPDATA\AgentProfiles"
-          Set-Content "$settings\windows-settings.json" '{ "ShowPercent": false }'
-          Render 'he' 'settings-tray-bars' @('--snapshot-settings', 'tray')
+          Set-Content "$settings\windows-settings.json" '{ "ShowPercent": true }'
+          Render 'he' 'settings-tray-percent' @('--snapshot-settings', 'tray')
           Remove-Item "$settings\windows-settings.json"
           $sheet = Join-Path $shots 'tray-icon.png'
           Start-Process $app -ArgumentList '--snapshot-tray', "`"$sheet`"" -Wait
