@@ -80,13 +80,24 @@ public final class ProfileManager: Sendable {
     /// data folder after the family it runs as, lowercased.
     static let packageFamilies = ["claude_pzs8sxrjxfjjc", "anthropicpbc.claude_fnn82j28hfe8t"]
 
-    /// The data folder's name in `root`: a known family's folder that is
-    /// there, else any folder named like a family, else the main family's.
+    /// The data folder's name in `root`: of the known families' folders there,
+    /// the one that is already a profile link, else the one Claude wrote to
+    /// last (a package that was renamed leaves its old folder behind), else any
+    /// folder named like a family, else the main family's.
     static func dataFolderName(in root: URL) -> String {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).map { $0.lowercased() }
-        if let known = packageFamilies.first(where: names.contains) { return known }
-        return names.sorted().first(where: isFamilyName) ?? packageFamilies[0]
+        let known = packageFamilies.filter(names.contains)
+        guard var best = known.first else { return names.sorted().first(where: isFamilyName) ?? packageFamilies[0] }
+        if let linked = known.first(where: { DirectoryLink.isLink(root.appendingPathComponent($0)) }) { return linked }
+        func lastWritten(_ name: String) -> Date {
+            let dir = root.appendingPathComponent(name)
+            return ["config.json", "Local State"].compactMap { file in
+                (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(file).path))?[.modificationDate] as? Date
+            }.max() ?? .distantPast
+        }
+        for name in known.dropFirst() where lastWritten(name) > lastWritten(best) { best = name }
+        return best
     }
 
     /// `name_publisherid`, the shape Claude checks: [a-z0-9.-]+_[a-z0-9]+.
@@ -879,6 +890,45 @@ public final class ProfileManager: Sendable {
             isRealDirectory($0.appendingPathComponent("Cache"))
                 || itemType($0.appendingPathComponent("config.json")) == .typeRegular
         }
+    }
+
+    // MARK: - Before any profile
+
+    /// Claude's own data folders while no profile is set up, Claude's folder
+    /// first. They hold the account signed in: the Mac app adopts it as its
+    /// first profile, and the Windows tray reads it where it is. Empty once
+    /// there are profiles, and off Windows. `localAppData` is for tests.
+    public func signedInDirs(localAppData: URL? = nil) -> [URL] {
+        guard localAppData != nil || PlatformPaths.localAppData(home: home) != nil, profiles().isEmpty else { return [] }
+        var seen: Set<String> = []
+        return ([claudeDir] + externalDataDirs(localAppData: localAppData)).filter {
+            seen.insert($0.standardizedFileURL.path.lowercased()).inserted
+                && itemType($0.appendingPathComponent("config.json")) == .typeRegular
+        }
+    }
+
+    /// The signed-in account's cached usage: from the folder Claude is signed
+    /// in from, and the others of the same organizations.
+    public func signedInUsage(localAppData: URL? = nil) -> ProfileUsage? {
+        let dirs = signedInDirs(localAppData: localAppData)
+        guard let main = dirs.first(where: { DesktopLogin.sealed(inProfileDir: $0) != nil }) ?? dirs.first
+        else { return nil }
+        let ids = orgIDs(of: main)
+        return dirs.compactMap { dir -> ProfileUsage? in
+            let others = orgIDs(of: dir)
+            guard ids.isEmpty || others.isEmpty || !ids.isDisjoint(with: others) else { return nil }
+            return UsageReader.usage(inProfileDir: dir, orgIDs: ids.isEmpty ? others : ids)
+        }.max { $0.asOf < $1.asOf }
+    }
+
+    /// `desktopLogin` for that account, with the folder whose `Local State`
+    /// holds the key that opens it.
+    public func signedInLogin(localAppData: URL? = nil)
+        -> (dir: URL, sealed: DesktopLogin.Sealed, orgIDs: Set<String>)? {
+        for dir in signedInDirs(localAppData: localAppData) {
+            if let sealed = DesktopLogin.sealed(inProfileDir: dir) { return (dir, sealed, orgIDs(of: dir)) }
+        }
+        return nil
     }
 
     /// What a live usage lookup needs from a profile: Claude's sealed sign-in

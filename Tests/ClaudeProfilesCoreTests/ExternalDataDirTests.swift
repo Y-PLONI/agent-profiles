@@ -71,6 +71,37 @@ final class ExternalDataDirTests {
         #expect(pm.externalDataDirs(localAppData: local).isEmpty)
     }
 
+    @Test func testSignedInAccountIsReadBeforeAnyProfile() throws {
+        let data = local.appendingPathComponent("Claude-Data/claude_pzs8sxrjxfjjc")
+        try write(#"{"dxt:allowlistLastUpdated:\#(org)":"x","oauth:tokenCacheV2":"sealed","lastKnownAccountUuid":"me"}"#,
+                  to: data.appendingPathComponent("config.json"))
+        try writeUsage(in: data, org: org, percent: 7)
+
+        #expect(pm.signedInDirs(localAppData: local).map(\.standardizedFileURL.path) == [data.standardizedFileURL.path])
+        #expect(pm.signedInUsage(localAppData: local)?.sevenDay?.percent == 7)
+        let login = try #require(pm.signedInLogin(localAppData: local))
+        #expect(login.sealed.accountID == "me")
+        #expect(login.orgIDs == [org])
+
+        // Once there is a profile, only profiles are read.
+        try fm.createDirectory(at: pm.profilesDir.appendingPathComponent("main"), withIntermediateDirectories: true)
+        #expect(pm.signedInDirs(localAppData: local).isEmpty)
+        #expect(pm.signedInUsage(localAppData: local) == nil)
+    }
+
+    @Test func testDataFolderClaudeWroteLastWins() throws {
+        let root = local.appendingPathComponent("Claude-Data")
+        let old = root.appendingPathComponent("claude_pzs8sxrjxfjjc/config.json")
+        let renamed = root.appendingPathComponent("anthropicpbc.claude_fnn82j28hfe8t/config.json")
+        try write("{}", to: old)
+        try write("{}", to: renamed)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86400)], ofItemAtPath: old.path)
+
+        #expect(ProfileManager.dataFolderName(in: root) == "anthropicpbc.claude_fnn82j28hfe8t")
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -172800)], ofItemAtPath: renamed.path)
+        #expect(ProfileManager.dataFolderName(in: root) == "claude_pzs8sxrjxfjjc")
+    }
+
     #if os(Windows)
     @Test func testSetUpProfileReadsItsOwnUsage() throws {
         let data = local.appendingPathComponent("Claude-Data/claude_pzs8sxrjxfjjc")

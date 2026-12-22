@@ -51,6 +51,7 @@ struct ClaudeLiveUsage {
     }
 
     /// The live numbers of each named profile that has some, asking those that are due.
+    /// The empty name is the account signed in before any profile is set up.
     func usage(profiles: [String], manager: ProfileManager, force: Bool, now: Date = Date()) async -> [String: ProfileUsage] {
         #if os(Windows)
         var state = load().filter { profiles.contains($0.key) }
@@ -78,8 +79,13 @@ struct ClaudeLiveUsage {
                      now: Date) async -> Entry {
         var entry = previous ?? Entry(nextAsk: now)
         entry.nextAsk = now.addingTimeInterval(Self.retryAfterFailure)
-        guard let login = manager.desktopLogin(profile: name),
-              let key = DesktopLogin.windowsKey(inProfileDir: manager.profilesDir.appendingPathComponent(name)),
+        let source = name.isEmpty
+            ? manager.signedInLogin()
+            : manager.desktopLogin(profile: name).map {
+                (dir: manager.profilesDir.appendingPathComponent(name), sealed: $0.sealed, orgIDs: $0.orgIDs)
+            }
+        guard let login = source,
+              let key = DesktopLogin.windowsKey(inProfileDir: login.dir),
               let opened = DesktopLogin.decrypt(login.sealed.tokenCache, windowsKey: key),
               let token = DesktopLogin.best(DesktopLogin.tokens(decrypted: opened), accountID: login.sealed.accountID,
                                             orgIDs: login.orgIDs, now: now),
