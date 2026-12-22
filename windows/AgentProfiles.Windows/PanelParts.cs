@@ -232,6 +232,9 @@ public static class PanelParts
         var label = Label(title, 10.5, FontWeights.Medium);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.Margin = new Thickness(0, 4, 0, 0);
+        // A title longer than its tile ("העתקת תמונה") takes a second line.
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextAlignment = TextAlignment.Center;
         stack.Children.Add(label);
         var tile = Clickable(stack, action, radius: 10, padding: new Thickness(2, 8, 2, 8));
         tile.Background = Theme.Card;

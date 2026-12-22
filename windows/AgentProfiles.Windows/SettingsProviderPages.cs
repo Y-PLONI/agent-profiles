@@ -106,7 +106,7 @@ public sealed partial class SettingsWindow
             picker = SettingsParts.Row(L10n.Tr("Claude Code uses"), null,
                 PanelParts.MenuButton(current is null ? "—" : CliTitle(current), items, state.Busy is null));
         }
-        Add(SettingsParts.Section("Claude Code (CLI)",
+        Add(SettingsParts.Section(L10n.Latin("Claude Code (CLI)"),
             L10n.Tr("Each Claude Code profile is its own config folder. A small claude.cmd placed first on your PATH picks the one chosen in the panel."),
             picker,
             SettingsParts.Row(L10n.Tr("Profile shim"), null,

@@ -17,7 +17,7 @@
     <RootNamespace>AgentProfiles.Windows</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>AppIcon.ico</ApplicationIcon>
-    <Version>1.4.6</Version>
+    <Version>1.4.17</Version>
     <Product>Agent Profiles</Product>
     <Company>Aji Purnomo</Company>
     <InvariantGlobalization>false</InvariantGlobalization>
