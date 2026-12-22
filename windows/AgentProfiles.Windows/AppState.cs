@@ -72,10 +72,16 @@ public sealed class AppState
     public bool SharedHistoryNeedsRelink =>
         SharedHistory && Status?.Claude?.SharedHistoryState is "linked" or "detached";
 
+    /// <summary>Numbers older than this, while Claude Desktop runs and could refresh them, stop posing as live.</summary>
+    static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(30);
+
+    public bool IsStale(ClaudeUsage usage) => DateTimeOffset.Now - usage.AsOf > StaleAfter && ForegroundWatcher.ClaudeDesktopRunning();
+
     /// <summary>The icon's two bars, as shares left: session (top) and weekly (bottom).</summary>
     public (double? Session, double? Weekly) Headline(string id) => id switch
     {
-        "claude" => (ActiveClaude?.Usage?.Session?.Left, ActiveClaude?.Usage?.Weekly?.Left),
+        // Old numbers say nothing about now: the icon shows empty, dimmed bars.
+        "claude" => ActiveClaude?.Usage is { } usage && !IsStale(usage) ? (usage.Session?.Left, usage.Weekly?.Left) : (null, null),
         "codex" => Usage?.Codex is { Error: null } codex ? (codex.Session?.Left, codex.Weekly?.Left) : (null, null),
         _ => Providers.FirstOrDefault(provider => provider.Id == id)?.Primary is { } primary
             ? (primary.ElementAtOrDefault(0)?.Left, primary.ElementAtOrDefault(1)?.Left)

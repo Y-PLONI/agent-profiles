@@ -79,6 +79,44 @@ jobs:
           & out/app/agent-profiles.exe providers --json | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "the packaged agent-profiles.exe did not run ($LASTEXITCODE)" }
           Get-ChildItem out/app | Format-Table Name, Length
+      # The windows drawn to PNG from sample data (no real account), so the
+      # design can be looked over without a Windows PC. A window that throws
+      # while it is built fails here rather than on a user's machine.
+      - name: Render the panel and Settings
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:AGENT_PROFILES_ENGINE = "$PWD\scripts\windows-snapshot-engine.cmd"
+          $app = (Resolve-Path out/app/AgentProfiles.exe).Path
+          $shots = (New-Item -ItemType Directory -Force out/snapshots).FullName
+          function Render([string]$language, [string]$name, [string[]]$arguments) {
+            $env:AGENT_PROFILES_LANGUAGE = $language
+            $file = Join-Path $shots "$name-$language.png"
+            $process = Start-Process $app -ArgumentList (@($arguments[0], "`"$file`"") + @($arguments | Select-Object -Skip 1)) -PassThru
+            if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "$name ($language) did not finish" }
+            if (-not (Test-Path $file)) { throw "$name ($language) was not drawn (exit $($process.ExitCode))" }
+          }
+          foreach ($language in 'he', 'en') {
+            Render $language 'panel-claude' @('--snapshot', 'claude')
+            foreach ($page in 'general', 'tray', 'claude', 'codex', 'about') {
+              Render $language "settings-$page" @('--snapshot-settings', $page)
+            }
+          }
+          # The tray page with the percentage turned on, on a runner that has no settings of its own.
+          $settings = New-Item -ItemType Directory -Force "$env:APPDATA\AgentProfiles"
+          Set-Content "$settings\windows-settings.json" '{ "ShowPercent": true }'
+          Render 'he' 'settings-tray-percent' @('--snapshot-settings', 'tray')
+          Remove-Item "$settings\windows-settings.json"
+          $sheet = Join-Path $shots 'tray-icon.png'
+          Start-Process $app -ArgumentList '--snapshot-tray', "`"$sheet`"" -Wait
+          if (-not (Test-Path $sheet)) { throw 'the tray icon sheet was not drawn' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: AgentProfiles-Windows-snapshots
+          path: out/snapshots/
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AgentProfiles-Windows-x64

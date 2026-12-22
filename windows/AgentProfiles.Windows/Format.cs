@@ -11,6 +11,24 @@ public static class Format
         : showUsed ? L10n.Tr("{0}% used", Math.Round(100 - value))
         : L10n.Tr("{0}% left", Math.Round(value));
 
+    /// <summary>A limit's share, or for a report too old to trust "Unknown · was 58% left".</summary>
+    public static string Share(Limit limit, bool showUsed) =>
+        limit is { Left: null, LastSeen: { } seen } ? L10n.Tr("Unknown · was {0}", Share(seen, showUsed)) : Share(limit.Left, showUsed);
+
+    /// <summary>"$12.40", as the Mac writes money; a currency without a sign here keeps its code.</summary>
+    public static string Money(double value, string currency)
+    {
+        var number = value.ToString("#,0.00", CultureInfo.InvariantCulture);
+        return currency.ToUpperInvariant() switch
+        {
+            "USD" => "$" + number,
+            "EUR" => "€" + number,
+            "GBP" => "£" + number,
+            "ILS" => "₪" + number,
+            _ => currency + " " + number,
+        };
+    }
+
     /// <summary>The compact form for tabs and the tray icon: "85%".</summary>
     public static string Percent(double? left) => left is { } value ? $"{Math.Round(value)}%" : "—";
 

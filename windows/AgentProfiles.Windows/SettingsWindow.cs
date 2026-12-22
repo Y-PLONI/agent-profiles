@@ -8,22 +8,30 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace AgentProfiles.Windows;
 
 /// <summary>
-/// Settings: what the tray icon shows, which More Providers are on, setting
-/// Claude Desktop and Claude Code profiles up, adding Codex accounts, and
-/// launching at sign-in. Drawn with the panel's parts: grouped cards of rows,
-/// switches, provider tiles and pop-up menus, the way the Mac app's grouped
-/// settings look.
+/// Settings, laid out like the Mac app's: a sidebar (General, the system tray,
+/// a page per provider with how much it has left, About) next to the chosen
+/// page, drawn as grouped cards. The pages are in SettingsAppPages.cs and
+/// SettingsProviderPages.cs.
 /// </summary>
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
-    const double ContentWidth = 500;
+    const double WindowWidth = 760, WindowHeight = 580, SidebarWidth = 200;
+    const string General = "general", Tray = "tray", Claude = "claude", Codex = "codex", About = "about";
 
     readonly AppState state;
-    readonly StackPanel content = new() { Margin = new Thickness(22, 18, 22, 22) };
+    readonly StackPanel sidebar = new() { Margin = new Thickness(10, 12, 10, 12) };
+    readonly StackPanel content = new() { Margin = new Thickness(20, 16, 20, 4) };
+    readonly ScrollViewer detail;
+    readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(30) };
+    /// <summary>Text typed but not yet acted on, kept across the rebuilds a refresh causes.</summary>
+    readonly Dictionary<string, string> drafts = [];
+    readonly Dictionary<string, TextBox> fields = [];
+    string page = General;
 
     public event Action<string, string>? Failed;
 
@@ -32,348 +40,239 @@ public sealed class SettingsWindow : Window
         this.state = state;
         Title = L10n.Tr("Agent Profiles Settings");
         Rtl.Apply(this);
-        Width = ContentWidth + 60;
-        Height = 760;
-        MinWidth = 440;
+        Width = WindowWidth;
+        Height = WindowHeight;
+        MinWidth = 740;
+        MinHeight = 540;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Theme.Window;
-        Content = PanelParts.Scroller(content);
+
+        var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SidebarWidth) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        layout.Children.Add(new Border
+        {
+            Child = PanelParts.Scroller(sidebar), Background = Theme.Hover, BorderBrush = Theme.CardBorder,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+        });
+        detail = PanelParts.Scroller(content);
+        Grid.SetColumn(detail, 1);
+        layout.Children.Add(detail);
+        Content = layout;
+
         SourceInitialized += (_, _) => DarkTitleBar(this);
-        state.Changed += () => { if (IsVisible) Build(); };
+        Action changed = () => { if (IsVisible) Build(); };
+        state.Changed += changed;
+        clock.Tick += (_, _) => Build(); // countdowns move with the clock
+        IsVisibleChanged += (_, _) => { if (IsVisible) clock.Start(); else clock.Stop(); };
+        Closed += (_, _) => { state.Changed -= changed; clock.Stop(); };
         Build();
         _ = state.LoadProviderInfosAsync();
     }
 
+    /// <summary>Opens a page: "general", "tray", "claude", "codex", a provider's id or "about".</summary>
+    public void Open(string id)
+    {
+        page = id;
+        Build();
+        detail.ScrollToTop();
+    }
+
     void Build()
     {
+        Background = Theme.Window;
+        // A refresh can land while a name is being typed: put the cursor back afterwards.
+        var typing = fields.FirstOrDefault(field => field.Value.IsKeyboardFocused);
+        var caret = typing.Value?.CaretIndex ?? 0;
+        fields.Clear();
+
+        BuildSidebar();
         content.Children.Clear();
-        content.Children.Add(Header());
-
-        // Tray icon
-        var tray = Group(L10n.Tr("Tray icon"));
-        tray.Add(TrayPreview());
-        tray.Add(ProviderTiles());
-        tray.Add(SwitchRow(L10n.Tr("Follow the active app"),
-            L10n.Tr("Bringing Claude, ChatGPT/Codex or Antigravity to the front switches the icon to it."),
-            state.Settings.FollowActiveApp, on => Change(() => state.Settings.FollowActiveApp = on)));
-        tray.Add(SwitchRow(L10n.Tr("Show used instead of left"),
-            L10n.Tr("The panel, the icon's bars and its tooltip show how much is used."),
-            state.Settings.ShowUsed, on => Change(() => state.Settings.ShowUsed = on)));
-        tray.Add(SwitchRow(L10n.Tr("Show provider status incidents"),
-            L10n.Tr("From each provider's public status page. Hide one with its ✕ until it is resolved."),
-            state.Settings.ShowIncidents, on => Change(() =>
-            {
-                state.Settings.ShowIncidents = on;
-                _ = state.RefreshIncidentsAsync();
-            })));
-        tray.Close();
-
-        // More Providers
-        var more = Group(L10n.Tr("More Providers"),
-            L10n.Tr("Each reads the sign-in its own app or CLI keeps on this PC, and sends it only to its own service."));
-        if (state.ProviderInfos.Count == 0)
-            more.Add(TextRow(state.Errors.GetValueOrDefault("providers") ?? L10n.Tr("Looking for providers…")));
-        foreach (var provider in state.ProviderInfos)
+        if (state.Busy is { } busy) AddNotice(Glyphs.Refresh, busy + "…", Theme.Accent);
+        switch (page)
         {
-            var on = state.Settings.EnabledProviders.Contains(provider.Id);
-            var logo = PanelParts.LogoBadge(provider.Id, provider.Name, Theme.Hex(provider.BrandHex), 26, 15);
-            more.Add(SwitchRow(provider.Name, provider.SignedIn ? null : L10n.Tr("Not signed in"), on, enabled => Change(() =>
-            {
-                state.Settings.EnabledProviders.Remove(provider.Id);
-                if (enabled) state.Settings.EnabledProviders.Add(provider.Id);
-            }, refreshProviders: true), leading: logo));
+            case General: GeneralPage(); break;
+            case Tray: TrayPage(); break;
+            case Claude: ClaudePage(); break;
+            case Codex: CodexPage(); break;
+            case About: AboutPage(); break;
+            default: ProviderPage(page); break;
         }
-        more.Close();
 
-        // Claude Desktop
-        var claudeBrand = Theme.Hex("#D97757");
-        var claudeProfiles = state.Lists?.Claude ?? [];
-        var desktop = Group("Claude Desktop");
-        if (claudeProfiles.Count == 0)
-        {
-            desktop.Add(TextRow(L10n.Tr("Save the Claude account signed in now as your first profile. Claude closes and opens again.")));
-            desktop.Add(NameRow(L10n.Tr("Name"), "main", L10n.Tr("Set up profiles"), name =>
-                state.PerformAsync(L10n.Tr("Setting up Claude Desktop profiles"), "setup", "claude", name)));
-        }
-        else
-        {
-            foreach (var profile in claudeProfiles)
-                desktop.Add(ProfileRow(profile.Name ?? "", profile.Active, claudeBrand));
-            desktop.Add(NameRow(L10n.Tr("New profile"), "", L10n.Tr("Create"), name =>
-                state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude", name)));
-            desktop.Add(SwitchRow(L10n.Tr("Shared session history"),
-                L10n.Tr("One list of Claude Code and Cowork sessions in Claude Desktop for every profile. Claude closes and opens again; the sessions are backed up first."),
-                state.SharedHistory, async on =>
-                {
-                    var failure = await state.PerformAsync(on ? L10n.Tr("Turning shared history on") : L10n.Tr("Turning shared history off"),
-                                                           "shared-history", on ? "on" : "off");
-                    if (failure is not null) Failed?.Invoke(L10n.Tr("{0} failed", L10n.Tr("Shared session history")), failure);
-                }, enabled: state.Busy is null));
-        }
-        desktop.Close();
-
-        // Claude Code
-        var code = Group("Claude Code",
-            L10n.Tr("Each Claude Code profile is its own config folder. A small claude.cmd placed first on your PATH picks the one chosen in the panel."));
-        if (state.Lists?.ClaudeCode is { Count: > 0 } cliProfiles)
-        {
-            static string Title(NamedProfile profile) => profile.Name is { } name ? L10n.Latin(name) : L10n.Tr("Default");
-            var items = cliProfiles.Select(profile => (Title(profile), profile.Active, (Action)(async () =>
-            {
-                if (await state.PerformAsync(L10n.Tr("Switching Claude Code"), "switch", "claude-cli", profile.Name ?? "default") is { } failure)
-                    Failed?.Invoke(L10n.Tr("{0} failed", "Claude Code"), failure);
-            }))).ToArray();
-            var active = cliProfiles.FirstOrDefault(profile => profile.Active);
-            code.Add(ControlRow(L10n.Tr("Claude Code uses"), null,
-                PanelParts.MenuButton(active is null ? "—" : Title(active), items, state.Busy is null)));
-        }
-        code.Add(ControlRow(L10n.Tr("Profile shim"), null,
-            PanelParts.PillButton(L10n.Tr("Install the claude profile shim"), async () => await InstallShimAsync())));
-        code.Add(NameRow(L10n.Tr("New Claude Code profile"), "", L10n.Tr("Create"), name =>
-            state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude-cli", name)));
-        code.Close();
-
-        // Codex
-        var codex = Group("Codex");
-        codex.Add(ControlRow(L10n.Tr("Codex accounts"),
-            L10n.Tr("Add an account: a console opens to sign in with codex login. The account in use stays saved and comes back if you cancel."),
-            PanelParts.PillButton(L10n.Tr("Add Codex account…"), () => CodexSignIn.Start(state, Failed), state.Busy is null, primary: true),
-            leading: PanelParts.LogoBadge("codex", "Codex", Theme.Hex("#4C6EF5"), 26, 15)));
-        codex.Close();
-
-        // Language
-        var language = Group(L10n.Tr("Language"));
-        var chosen = L10n.Parse(state.Settings.Language);
-        var languages = new[] { AppLanguage.System, AppLanguage.English, AppLanguage.Hebrew }
-            .Select(option => (L10n.Title(option), option == chosen, (Action)(() => Change(() => state.Settings.Language = L10n.Code(option)))))
-            .ToArray();
-        language.Add(ControlRow(L10n.Tr("Language"), L10n.Tr("Language changes take effect after restarting Agent Profiles."),
-            PanelParts.MenuButton(L10n.Title(chosen), languages)));
-        language.Close();
-
-        // Startup
-        var startup = Group(L10n.Tr("Startup"));
-        startup.Add(SwitchRow(L10n.Tr("Launch at sign-in"), null, Startup.IsEnabled, on => Startup.Set(on)));
-        startup.Close();
-
-        var engine = PanelParts.Secondary(L10n.Tr("Engine: {0}", L10n.Latin(state.Engine.Executable)), 10.5);
-        engine.Foreground = Theme.Tertiary;
-        engine.Margin = new Thickness(4, 2, 4, 0);
-        content.Children.Add(engine);
+        if (typing.Key is { } key && fields.TryGetValue(key, out var box))
+            Dispatcher.InvokeAsync(() => { box.Focus(); box.CaretIndex = caret; }, DispatcherPriority.Input);
     }
 
-    // MARK: Header and preview
+    void Add(UIElement element) => content.Children.Add(element);
 
-    UIElement Header()
+    void AddNotice(char glyph, string text, Brush color)
     {
-        var row = new DockPanel { Margin = new Thickness(2, 0, 0, 16) };
-        var mark = new Border
-        {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(9), Background = Theme.Faint(Theme.Accent, 40),
-            Child = PanelParts.Glyph(Glyphs.Sliders, 17, Theme.Accent), Margin = new Thickness(0, 0, 10, 0),
-        };
-        DockPanel.SetDock(mark, Dock.Left);
-        row.Children.Add(mark);
-        row.Children.Add(PanelParts.Label(L10n.Tr("Agent Profiles Settings"), 18, FontWeights.SemiBold));
-        return row;
+        var notice = PanelParts.Notice(glyph, text, color);
+        notice.Margin = new Thickness(0, 0, 0, 14);
+        Add(notice);
     }
 
-    /// <summary>The tray icon drawn large with what each bar means, as the Mac's preview does, following "used instead of left".</summary>
-    UIElement TrayPreview()
+    // MARK: Sidebar
+
+    void BuildSidebar()
     {
-        const double session = 72, weekly = 41;
-        var used = state.Settings.ShowUsed;
-        var row = new DockPanel();
+        sidebar.Children.Clear();
+        SidebarRow(General, L10n.Tr("General"), () => SettingsParts.Tile(Theme.Hex("#8E8E93"), PanelParts.Glyph(Glyphs.Gear, 13, Brushes.White)));
+        SidebarRow(Tray, L10n.Tr("System Tray"), () => SettingsParts.Tile(Theme.Hex("#48484A"), PanelParts.Glyph(Glyphs.Bars, 13, Brushes.White)));
 
-        var icon = new StackPanel { Width = 58, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-        icon.Children.Add(PanelParts.Bar(session, Theme.Text, 12, used));
-        var lower = PanelParts.Bar(weekly, Theme.Text, 12, used);
-        lower.Margin = new Thickness(0, 7, 0, 0);
-        icon.Children.Add(lower);
-        var tile = new Border
-        {
-            Child = icon, Background = Theme.Track, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 12, 12, 12),
-            Margin = new Thickness(0, 0, 14, 0), FlowDirection = FlowDirection.LeftToRight,
-        };
-        icon.Margin = new Thickness(0);
-        DockPanel.SetDock(tile, Dock.Left);
-        row.Children.Add(tile);
-
-        var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        legend.Children.Add(LegendLine(L10n.Tr("Top bar"), L10n.Tr("Session") + " · " + Format.Share(session, used)));
-        var second = LegendLine(L10n.Tr("Bottom bar"), L10n.Tr("Weekly") + " · " + Format.Share(weekly, used));
-        second.Margin = new Thickness(0, 6, 0, 0);
-        legend.Children.Add(second);
-        row.Children.Add(legend);
-        return Padded(row);
-    }
-
-    static FrameworkElement LegendLine(string title, string meaning)
-    {
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
-        line.Children.Add(new Border { Width = 14, Height = 2, CornerRadius = new CornerRadius(1), Background = Theme.Tertiary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) });
-        line.Children.Add(PanelParts.Label(title, 12.5, FontWeights.Medium));
-        var text = PanelParts.Secondary(meaning, 12, wrap: false);
-        text.Margin = new Thickness(7, 0, 0, 0);
-        line.Children.Add(text);
-        return line;
-    }
-
-    /// <summary>"Show usage for": a tile per provider with its logo, a check on the one picked.</summary>
-    UIElement ProviderTiles()
-    {
-        var panel = new StackPanel();
-        var title = PanelParts.Label(L10n.Tr("Show usage for"), 12.5, FontWeights.Medium);
-        title.Margin = new Thickness(0, 0, 0, 8);
-        panel.Children.Add(title);
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
-        var ids = new[] { "claude", "codex" }.Concat(state.Settings.EnabledProviders).Distinct().ToList();
-        var picked = ids.Contains(state.Settings.ShowUsageFor) ? state.Settings.ShowUsageFor : "claude";
-        foreach (var id in ids)
+        var heading = PanelParts.Label(L10n.Tr("Providers"), 11, FontWeights.SemiBold, Theme.Secondary);
+        heading.Margin = new Thickness(8, 14, 8, 4);
+        sidebar.Children.Add(heading);
+        foreach (var id in new[] { Claude, Codex }.Concat(state.ProviderInfos.Select(provider => provider.Id)))
         {
             var name = state.Title(id);
-            var hex = id switch
-            {
-                "claude" => "#D97757",
-                "codex" => "#4C6EF5",
-                _ => state.ProviderInfos.FirstOrDefault(info => info.Id == id)?.BrandHex ?? "#808080",
-            };
-            var on = id == picked;
-            var line = new DockPanel();
-            var badge = PanelParts.LogoBadge(id, name, Theme.Hex(hex), 22, 13);
-            badge.Margin = new Thickness(0, 0, 8, 0);
-            DockPanel.SetDock(badge, Dock.Left);
-            line.Children.Add(badge);
-            var check = PanelParts.Glyph(Glyphs.Check, 11, Theme.Accent);
-            check.Opacity = on ? 1 : 0;
-            check.Margin = new Thickness(6, 0, 0, 0);
-            DockPanel.SetDock(check, Dock.Right);
-            line.Children.Add(check);
-            line.Children.Add(PanelParts.Label(name, 12, on ? FontWeights.SemiBold : FontWeights.Normal));
-            var tile = PanelParts.Clickable(line, () => Change(() => state.Settings.ShowUsageFor = id), radius: 8, padding: new Thickness(8, 6, 8, 6));
-            var rest = on ? Theme.Faint(Theme.Accent, 30) : Theme.Hover;
-            tile.Background = rest;
-            tile.MouseLeave += (_, _) => tile.Background = rest;
-            tile.BorderBrush = on ? Theme.Accent : Theme.CardBorder;
-            tile.BorderThickness = new Thickness(on ? 1.5 : 1);
-            tile.Margin = new Thickness(0, 0, 6, 6);
-            tiles.Children.Add(tile);
+            // Grok's brand gray would read as turned off, so its tile is near-black.
+            var tint = id == "grok" ? Theme.Hex("#292929") : Tint(id);
+            var (status, off) = RowState(id);
+            SidebarRow(id, name, () => SettingsParts.Tile(tint, PanelParts.Logo(id, name, Brushes.White, 13), off), status, off);
         }
-        panel.Children.Add(tiles);
-        return Padded(panel, bottom: 6);
-    }
-
-    // MARK: Rows
-
-    /// <summary>A titled group: a small heading over one card of rows with hairlines between them, and an optional footnote.</summary>
-    GroupBuilder Group(string title, string? footnote = null)
-    {
-        var heading = PanelParts.Label(title, 12, FontWeights.SemiBold, Theme.Secondary);
-        heading.Margin = new Thickness(4, content.Children.Count <= 1 ? 0 : 18, 0, 7);
-        content.Children.Add(heading);
-        var rows = new StackPanel();
-        content.Children.Add(PanelParts.Card(rows, padding: 0));
-        return new GroupBuilder(rows, () =>
+        if (state.ProviderInfos.Count == 0)
         {
-            if (footnote is null) return;
-            var note = PanelParts.Secondary(footnote, 11);
-            note.Margin = new Thickness(4, 6, 4, 0);
-            content.Children.Add(note);
-        });
-    }
-
-    sealed class GroupBuilder(StackPanel rows, Action close)
-    {
-        public void Add(UIElement row)
-        {
-            if (rows.Children.Count > 0) rows.Children.Add(PanelParts.Divider(new Thickness(14, 0, 0, 0)));
-            rows.Children.Add(row);
+            var note = PanelParts.Secondary(state.Errors.GetValueOrDefault("providers") ?? L10n.Tr("Looking for providers…"), 11);
+            note.Margin = new Thickness(8, 4, 8, 4);
+            sidebar.Children.Add(note);
         }
 
-        public void Close() => close();
+        sidebar.Children.Add(new Border { Height = 14 });
+        SidebarRow(About, L10n.Tr("About"), () => SettingsParts.Tile(Theme.Hex("#8E8E93"), PanelParts.Glyph(Glyphs.Info, 13, Brushes.White)));
     }
 
-    static Border Padded(UIElement child, double bottom = 11) => new() { Child = child, Padding = new Thickness(14, 11, 14, bottom) };
-
-    /// <summary>A title and, under it, a line of explanation: the start side of every row.</summary>
-    static StackPanel Texts(string title, string? subtitle)
+    /// <summary>A page's row: its tile, its name, and at the end how its provider is doing.</summary>
+    void SidebarRow(string id, string title, Func<FrameworkElement> icon, Func<bool, FrameworkElement>? status = null, bool off = false)
     {
-        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var label = PanelParts.Label(title, 12.5, FontWeights.Medium);
-        label.TextWrapping = TextWrapping.Wrap;
-        texts.Children.Add(label);
-        if (subtitle is not null)
-        {
-            var note = PanelParts.Secondary(subtitle, 11);
-            note.Margin = new Thickness(0, 2, 0, 0);
-            texts.Children.Add(note);
-        }
-        return texts;
-    }
-
-    static UIElement ControlRow(string title, string? subtitle, FrameworkElement control, FrameworkElement? leading = null)
-    {
+        var on = id == page;
         var row = new DockPanel();
-        if (leading is not null)
+        var tile = icon();
+        tile.Margin = new Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(tile, Dock.Left);
+        row.Children.Add(tile);
+        if (status is not null)
         {
-            leading.Margin = new Thickness(0, 0, 10, 0);
-            leading.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(leading, Dock.Left);
-            row.Children.Add(leading);
+            var mark = status(on);
+            mark.Margin = new Thickness(4, 0, 0, 0);
+            DockPanel.SetDock(mark, Dock.Right);
+            row.Children.Add(mark);
         }
-        control.Margin = new Thickness(14, 0, 0, 0);
-        control.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(control, Dock.Right);
-        row.Children.Add(control);
-        row.Children.Add(Texts(title, subtitle));
-        return Padded(row);
-    }
-
-    static UIElement SwitchRow(string title, string? subtitle, bool on, Action<bool> changed, bool enabled = true, FrameworkElement? leading = null) =>
-        ControlRow(title, subtitle, PanelParts.Switch(on, changed, enabled), leading);
-
-    static UIElement TextRow(string text)
-    {
-        var note = PanelParts.Secondary(text, 11.5);
-        return Padded(note);
-    }
-
-    /// <summary>A Claude Desktop profile: initials on its color, the name, and "In use" on the one signed in.</summary>
-    static UIElement ProfileRow(string name, bool active, Brush tint)
-    {
-        var row = new DockPanel();
-        var avatar = new Border
+        row.Children.Add(PanelParts.Label(title, 12.5, FontWeights.Normal,
+                                          on ? Brushes.White : off ? Theme.Secondary : Theme.Text));
+        var clickable = PanelParts.Clickable(row, () => Open(id), radius: 6, padding: new Thickness(6, 4, 8, 4));
+        if (on)
         {
-            Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Theme.Faint(tint, 40),
-            Child = PanelParts.Label(AccountEntry.Initials(name), 10, FontWeights.Bold, tint), Margin = new Thickness(0, 0, 10, 0),
+            clickable.Background = Theme.Accent;
+            clickable.MouseEnter += (_, _) => clickable.Background = Theme.Accent;
+            clickable.MouseLeave += (_, _) => clickable.Background = Theme.Accent;
+        }
+        clickable.Margin = new Thickness(0, 0, 0, 2);
+        sidebar.Children.Add(clickable);
+    }
+
+    /// <summary>"Off", a warning, or the share left on the limit closest to running out, with a small ring.</summary>
+    (Func<bool, FrameworkElement>? Status, bool Off) RowState(string id)
+    {
+        if (id is not (Claude or Codex) && !state.Settings.EnabledProviders.Contains(id))
+            return (selected => PanelParts.Label(L10n.Tr("Off"), 11, FontWeights.Normal,
+                                                 selected ? Brushes.White : Theme.Secondary), true);
+
+        var error = id switch
+        {
+            Claude => null,
+            Codex => state.Usage?.Codex?.Error,
+            _ => state.Providers.FirstOrDefault(provider => provider.Id == id) is { Error: { } message, Windows: null or [] }
+                ? message : null,
         };
-        ((TextBlock)avatar.Child).HorizontalAlignment = HorizontalAlignment.Center;
-        DockPanel.SetDock(avatar, Dock.Left);
-        row.Children.Add(avatar);
-        if (active)
-        {
-            var chip = new Border
+        if (error is not null)
+            return (selected =>
             {
-                Child = PanelParts.Label(L10n.Tr("In use"), 10.5, FontWeights.SemiBold, Theme.Green),
-                Background = Theme.Faint(Theme.Green, 30), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 2),
-                VerticalAlignment = VerticalAlignment.Center,
+                var glyph = PanelParts.Glyph(Glyphs.Warning, 12, selected ? Brushes.White : Theme.Orange);
+                glyph.ToolTip = error;
+                return glyph;
+            }, false);
+
+        var tightest = Limits(id).Where(limit => limit.Left is not null).MinBy(limit => limit.Left);
+        if (tightest is null) return (null, false);
+        return (selected =>
+        {
+            var used = state.Settings.ShowUsed;
+            var shown = used ? 100 - tightest.Left!.Value : tightest.Left!.Value;
+            var line = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                ToolTip = SettingsParts.FullTitle(tightest) + ": " + Format.Share(tightest.Left, used),
             };
-            DockPanel.SetDock(chip, Dock.Right);
-            row.Children.Add(chip);
-        }
-        row.Children.Add(PanelParts.Label(L10n.Latin(name), 12.5, active ? FontWeights.SemiBold : FontWeights.Medium));
-        return new Border { Child = row, Padding = new Thickness(14, 8, 14, 8) };
+            var percent = PanelParts.Number(Format.Percent(shown), 10.5, FontWeights.Normal, selected ? Brushes.White : Theme.Secondary);
+            percent.Margin = new Thickness(0, 0, 5, 0);
+            line.Children.Add(percent);
+            line.Children.Add(SettingsParts.Ring(shown,
+                selected ? Brushes.White : Theme.Bar(tightest.Pace(DateTimeOffset.Now).Verdict),
+                selected ? Theme.Faint(Brushes.White, 77) : Theme.Track, 14, 2.5));
+            return line;
+        }, false);
     }
+
+    Brush Tint(string id) => Theme.Hex(id switch
+    {
+        Claude => "#D97757",
+        Codex => "#4C6EF5",
+        _ => state.ProviderInfos.FirstOrDefault(info => info.Id == id)?.BrandHex ?? "#808080",
+    });
+
+    /// <summary>A provider's limits as last read, in the order its header shows them.</summary>
+    List<Limit> Limits(string id)
+    {
+        const double fiveHours = 5 * 3600, oneWeek = 7 * 86400;
+        IEnumerable<Limit?> limits = [];
+        switch (id)
+        {
+            case Claude when state.ActiveClaude?.Usage is { } claude:
+                limits = new[]
+                {
+                    Limit.From(L10n.Tr("Session"), claude.Session, fiveHours),
+                    Limit.From(L10n.Tr("Weekly"), claude.Weekly, oneWeek),
+                }.Concat((claude.Scoped ?? []).Select(scoped =>
+                    Limit.From(L10n.Tr("Weekly · {0}", scoped.Name ?? L10n.Tr("Model")), scoped, oneWeek)));
+                // Old numbers say nothing about what is left now, as in the panel.
+                if (state.IsStale(claude)) limits = limits.Select(limit => limit?.Outdated(DateTimeOffset.Now));
+                break;
+            case Codex when state.Usage?.Codex is { Error: null } codex:
+                limits = new[]
+                {
+                    Limit.From(L10n.Tr("Session"), codex.Session, fiveHours),
+                    Limit.From(L10n.Tr("Weekly"), codex.Weekly, oneWeek),
+                }.Concat((codex.Additional ?? []).Select(extra => Limit.From(extra.Name ?? L10n.Tr("Model"), extra)));
+                break;
+            case not (Claude or Codex) when state.Providers.FirstOrDefault(entry => entry.Id == id) is { } provider:
+                limits = (provider.Windows ?? [])
+                    .Select(window => new Limit(window.Title, window.Left, window.ResetsAt, window.WindowSeconds, window.Group));
+                break;
+        }
+        return limits.OfType<Limit>().ToList();
+    }
+
+    // MARK: Rows and actions
 
     /// <summary>A name to type and a button that acts on it.</summary>
     UIElement NameRow(string title, string initial, string action, Func<string, System.Threading.Tasks.Task<string?>> perform)
     {
-        var (field, box) = PanelParts.TextField(initial, L10n.Tr("Name"), 140);
+        var key = page + "\n" + title;
+        var (field, box) = PanelParts.TextField(drafts.GetValueOrDefault(key, initial), L10n.Tr("Name"), 140);
+        fields[key] = box;
+        box.TextChanged += (_, _) => drafts[key] = box.Text;
         async void Run()
         {
             var name = box.Text.Trim();
             if (name.Length == 0) { box.Focus(); return; }
-            if (await perform(name) is { } failure) Failed?.Invoke(L10n.Tr("{0} failed", title), failure);
+            if (state.Busy is not null) return;
+            drafts.Remove(key);
+            if (await perform(name) is { } failure)
+            {
+                drafts[key] = name;
+                Build();
+                Failed?.Invoke(L10n.Tr("{0} failed", title), failure);
+            }
         }
         box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Run(); };
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
@@ -381,41 +280,21 @@ public sealed class SettingsWindow : Window
         var button = PanelParts.PillButton(action, Run, state.Busy is null, primary: true);
         button.Margin = new Thickness(8, 0, 0, 0);
         controls.Children.Add(button);
-        return ControlRow(title, null, controls);
+        return SettingsParts.Row(title, null, controls);
     }
 
-    // MARK: Actions
-
-    async System.Threading.Tasks.Task InstallShimAsync()
+    /// <summary>Asks the engine for a change and says so if it failed.</summary>
+    async void Perform(string busy, string failureTitle, params string[] arguments)
     {
-        try
-        {
-            var setup = await state.Engine.RunAsync<ShimSetup>("setup", "claude-cli");
-            var folder = Path.GetDirectoryName(setup.Shim)!;
-            if (UserPath.StartsWith(folder))
-            {
-                Rtl.Show(this, L10n.Tr("The claude profile shim is installed and first on your PATH."), "Claude Code");
-                return;
-            }
-            var answer = Rtl.Show(this,
-                L10n.Tr("Installed {0}.", L10n.Latin(setup.Shim)) + "\n\n"
-                + L10n.Tr("Put its folder first on your PATH now? Terminals opened afterwards use it."),
-                "Claude Code", MessageBoxButton.YesNo);
-            if (answer == MessageBoxResult.Yes) UserPath.Prepend(folder);
-        }
-        catch (EngineException exception)
-        {
-            Failed?.Invoke(L10n.Tr("Claude Code setup failed"), exception.Message);
-        }
+        if (await state.PerformAsync(busy, arguments) is { } failure) Failed?.Invoke(failureTitle, failure);
     }
 
     /// <summary>Saves, tells the tray icon and the panel, and redraws (through <see cref="AppState.Changed"/>).</summary>
-    void Change(Action change, bool refreshProviders = false)
+    void Change(Action change)
     {
         change();
         state.SettingsChanged();
         if (!IsVisible) Build();
-        if (refreshProviders) _ = state.RefreshProvidersAsync().ContinueWith(_ => Dispatcher.Invoke(Build));
     }
 
     // MARK: Window chrome and snapshots
@@ -434,13 +313,17 @@ public sealed class SettingsWindow : Window
             DwmSetWindowAttribute(handle, 19, ref on, sizeof(int));
     }
 
-    /// <summary>For screenshots and checks: the whole page as a PNG, without showing the window.</summary>
-    public void SaveSnapshot(string path)
+    /// <summary>
+    /// For screenshots and checks: the sidebar and the whole of one page as a PNG,
+    /// without showing the window (<c>AgentProfiles.exe --snapshot-settings file.png [page]</c>).
+    /// </summary>
+    public void SaveSnapshot(string path, string? id = null)
     {
-        Build();
-        var scroller = (ScrollViewer)Content;
-        scroller.Content = null;
-        var image = PanelWindow.Render(content, ContentWidth + 44, padding: 0);
+        Open(id ?? General);
+        var layout = (FrameworkElement)Content;
+        Content = null;
+        layout.MinHeight = WindowHeight;
+        var image = PanelWindow.Render(layout, WindowWidth, padding: 0);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var file = File.Create(path);

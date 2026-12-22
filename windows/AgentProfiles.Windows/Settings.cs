@@ -20,10 +20,18 @@ public sealed class Settings
     public bool FollowActiveApp { get; set; } = true;
     public List<string> EnabledProviders { get; set; } = [];
     public bool ShowUsed { get; set; }
+    /// <summary>A number beside the bars, as on the Mac: a second tray icon, since each is square.
+    /// Off unless turned on, unlike the Mac: Windows hides a new icon in the overflow,
+    /// and the two can be dragged apart.</summary>
+    public bool ShowPercent { get; set; }
+    /// <summary>Which window the number is of: "session", "weekly" or "tighter", as on the Mac.</summary>
+    public string PercentMetric { get; set; } = "session";
     /// <summary>Resets as a clock time ("Resets 15:40") instead of a countdown.</summary>
     public bool ResetAsClock { get; set; }
     /// <summary>Email addresses masked in the panel, for screen sharing.</summary>
     public bool HidePersonal { get; set; }
+    /// <summary>The estimated cost card at the top of the panel, as on the Mac.</summary>
+    public bool ShowCost { get; set; } = true;
     /// <summary>The cost card's period: "today", "yesterday" or "last30Days".</summary>
     public string CostPeriod { get; set; } = "today";
     /// <summary>The cost card shows the 30-day chart and the costliest models.</summary>

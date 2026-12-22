@@ -131,6 +131,10 @@ struct Commands {
                 let provider = claude.thirdPartyProvider(profile: name)
                 return (name, provider, provider != nil ? nil : claude.usage(profile: name))
             }
+            // Nothing set up yet (Windows): the account signed in, under no
+            // name, so its limits show as the Mac app's first profile does.
+            let unnamed = usages.isEmpty && !claude.signedInDirs().isEmpty
+            if unnamed { usages = [("", nil, claude.signedInUsage())] }
             if live {
                 let manager = claude
                 let fresh = await ClaudeLiveUsage(home: context.home)
@@ -141,10 +145,13 @@ struct Commands {
                     return (name, provider, answer.asOf >= cached.asOf ? answer : cached)
                 }
             }
-            samples += usages.compactMap { name, _, usage in usage.map { UsageSample.claude(name, $0) } }
+            // The history is kept by profile name, so the unnamed account has none.
+            samples += usages.compactMap { name, _, usage in
+                name.isEmpty ? nil : usage.map { UsageSample.claude(name, $0) }
+            }
             let reports = usages.map { name, provider, usage in (name, provider, usage.map { ClaudeUsageReport($0, now: now) }) }
             objects[Provider.claude.jsonKey] = reports.map { name, provider, usage in
-                ["name": name, "active": name == active, "usage": orNull(usage?.json),
+                ["name": name, "active": unnamed || name == active, "usage": orNull(usage?.json),
                  "provider": orNull(provider.map(\.jsonID))] as [String: Any]
             }
             let width = reports.map { $0.0.count }.max() ?? 0

@@ -37,11 +37,18 @@ public static class Glyphs
 public static class PanelParts
 {
     /// <summary>A card: faint fill, hairline border, rounded.</summary>
-    public static Border Card(UIElement child, double padding = 12, double radius = 10) => new()
+    public static Border Card(UIElement child, double padding = 12, double radius = 12) => new()
     {
         Child = child, Background = Theme.Card, BorderBrush = Theme.CardBorder, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(radius), Padding = new Thickness(padding),
     };
+
+    /// <summary>Rounds a border's ends fully, whatever height it ends up with (a fixed large radius draws an ellipse).</summary>
+    public static Border Capsule(Border border)
+    {
+        border.SizeChanged += (_, _) => border.CornerRadius = new CornerRadius(border.ActualHeight / 2);
+        return border;
+    }
 
     public static TextBlock Label(string text, double size, FontWeight weight, Brush? color = null) => new()
     {
@@ -120,7 +127,7 @@ public static class PanelParts
         var shown = left is { } value ? (showUsed ? 100 - value : value) : 0;
         var share = Math.Clamp(shown / 100, 0, 1);
         var spent = left is { } l && Math.Round(l) <= 0;
-        var grid = new Grid { Height = height + (evenTick is null ? 0 : 4), VerticalAlignment = VerticalAlignment.Center };
+        var grid = new Grid { Height = height, VerticalAlignment = VerticalAlignment.Center };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(share, 0.0001), GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - share, 0.0001), GridUnitType.Star) });
         var track = new Border
@@ -133,17 +140,18 @@ public static class PanelParts
         if (share > 0)
             grid.Children.Add(new Border
             {
-                Height = height, CornerRadius = new CornerRadius(height / 2), Background = tint, MinWidth = height,
+                Height = height, CornerRadius = new CornerRadius(height / 2), Background = Theme.Gradient(tint), MinWidth = height,
             });
         if (evenTick is { } tick)
         {
             var at = Math.Clamp((showUsed ? 100 - tick : tick) / 100, 0, 1);
-            var marker = new Grid();
+            // Taller than the bar without stretching it, as on the Mac.
+            var marker = new Grid { Height = height + 4, Margin = new Thickness(0, -2, 0, -2) };
             marker.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(at, 0.0001), GridUnitType.Star) });
             marker.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - at, 0.0001), GridUnitType.Star) });
             var line = new Border
             {
-                Width = 2, CornerRadius = new CornerRadius(1), Background = Theme.Tertiary,
+                Width = 2, CornerRadius = new CornerRadius(1), Background = Theme.Tick,
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -1, 0),
             };
             marker.Children.Add(line);
@@ -224,12 +232,16 @@ public static class PanelParts
         var label = Label(title, 10.5, FontWeights.Medium);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.Margin = new Thickness(0, 4, 0, 0);
+        // A title longer than its tile ("העתקת תמונה") takes a second line.
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextAlignment = TextAlignment.Center;
         stack.Children.Add(label);
         var tile = Clickable(stack, action, radius: 10, padding: new Thickness(2, 8, 2, 8));
         tile.Background = Theme.Card;
         tile.BorderBrush = Theme.CardBorder;
         tile.BorderThickness = new Thickness(1);
-        tile.Margin = new Thickness(3, 0, 3, 0);
+        tile.Margin = new Thickness(4, 0, 4, 0);
+        tile.MouseEnter += (_, _) => { if (tile.IsEnabled) tile.Background = Theme.CardHover; };
         tile.MouseLeave += (_, _) => tile.Background = Theme.Card;
         tile.IsEnabled = enabled;
         if (!enabled) tile.Opacity = 0.45;
@@ -239,7 +251,7 @@ public static class PanelParts
     /// <summary>A small borderless icon button for the footer.</summary>
     public static Border IconButton(char glyph, string tooltip, Action action)
     {
-        var button = Clickable(Glyph(glyph, 14), action, tooltip, radius: 6, padding: new Thickness(6, 4, 6, 4));
+        var button = Clickable(Glyph(glyph, 13), action, tooltip, radius: 6, padding: new Thickness(6, 4, 6, 4));
         button.Margin = new Thickness(1, 0, 1, 0);
         return button;
     }
@@ -251,7 +263,7 @@ public static class PanelParts
         foreach (var (key, title) in options)
         {
             var on = key == selected;
-            var chip = new Border
+            var chip = Capsule(new Border
             {
                 Child = new TextBlock
                 {
@@ -260,11 +272,11 @@ public static class PanelParts
                 },
                 Background = on ? Theme.Selected : Brushes.Transparent, CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(8, 2, 8, 3), Cursor = Cursors.Hand,
-            };
+            });
             chip.MouseLeftButtonUp += (_, _) => choose(key);
             row.Children.Add(chip);
         }
-        return new Border { Child = row, Background = Theme.Track, CornerRadius = new CornerRadius(11), Padding = new Thickness(2) };
+        return Capsule(new Border { Child = row, Background = Theme.Well, CornerRadius = new CornerRadius(11), Padding = new Thickness(2) });
     }
 
     /// <summary>
@@ -385,7 +397,7 @@ public static class PanelParts
         }
         return new Border
         {
-            Child = rows, Background = Theme.Card, BorderBrush = Theme.CardBorder, BorderThickness = new Thickness(1),
+            Child = rows, Background = Theme.Menu, BorderBrush = Theme.CardBorder, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Margin = new Thickness(8, 2, 8, 10),
             FlowDirection = Rtl.Flow,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.22 },

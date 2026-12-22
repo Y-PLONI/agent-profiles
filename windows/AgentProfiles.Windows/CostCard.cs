@@ -24,7 +24,7 @@ public static class CostCard
         var settings = state.Settings;
         var panel = new StackPanel();
 
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         var title = new StackPanel { Orientation = Orientation.Horizontal };
         title.Children.Add(PanelParts.Label(L10n.Tr("Cost"), 13, FontWeights.SemiBold));
         var info = PanelParts.Glyph(Glyphs.Info, 11);
@@ -99,7 +99,7 @@ public static class CostCard
         var canvas = new Canvas { Width = size, Height = size };
         canvas.Children.Add(new Ellipse
         {
-            Width = size - thickness, Height = size - thickness, Stroke = Theme.Track, StrokeThickness = thickness,
+            Width = size - thickness, Height = size - thickness, Stroke = Theme.Well, StrokeThickness = thickness,
             Margin = new Thickness(thickness / 2),
         });
         if (total > 0)
