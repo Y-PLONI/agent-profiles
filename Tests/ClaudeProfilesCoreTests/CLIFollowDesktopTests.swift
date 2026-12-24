@@ -106,6 +106,8 @@ final class CLIFollowDesktopTests {
         #expect(!fm.fileExists(atPath: cli.loginsDir.path))
     }
 
+    // The POSIX shim: Windows runs claude.cmd instead.
+    #if !os(Windows)
     /// The real script, with a `claude` that reports what it was given.
     @Test func shimPointsOnlyTheLoginAtTheAccount() throws {
         try makeDesktopProfiles()
@@ -141,6 +143,7 @@ final class CLIFollowDesktopTests {
         #expect(try run(["CLAUDE_CONFIG_DIR": "/elsewhere"]) == "/elsewhere|none")
         #expect(try run(["CLAUDE_SECURESTORAGE_CONFIG_DIR": "/own"]) == "none|/own")
     }
+    #endif
 
     #if !os(Windows)
     private var versions: URL { home.appendingPathComponent(".local/share/claude/versions") }
