@@ -459,7 +459,7 @@
 "Switched to %@. Restart ChatGPT to apply." = "בוצע מעבר אל %@. יש להפעיל את ChatGPT מחדש כדי להחיל את השינוי.";
 "Switching" = "מעבר בין חשבונות";
 "Switching Antigravity's account…" = "מתבצע מעבר בין חשבונות Antigravity…";
-"Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`." = "החלפת חשבון ב-Claude Desktop מחליפה גם את `claude`, עם אותם זיכרון, הגדרות ושיחות. בחשבון חדש במסוף מתחברים פעם אחת: מריצים `claude` ואז `/login`.";
+"Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`. Tools that run `~/.local/bin/claude` directly follow too." = "החלפת חשבון ב-Claude Desktop מחליפה גם את `claude`, עם אותם זיכרון, הגדרות ושיחות. בחשבון חדש במסוף מתחברים פעם אחת: מריצים `claude` ואז `/login`. גם כלים שמריצים ישירות את `~/.local/bin/claude` עוקבים.";
 "Switching accounts…" = "מתבצע מעבר בין חשבונות…";
 "Switching profiles…" = "מחליף פרופיל…";
 "Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain." = "המעבר סוגר את Antigravity, מחליף את ההתחברות ופותח אותו שוב; גם `agy` עובר לחשבון שנבחר. הוספת חשבון שומרת את החשבון המחובר כעת ופותחת את Antigravity ללא התחברות, כדי לאפשר כניסה באמצעות חשבון Google נוסף. פרטי ההתחברות השמורים נשארים בצרור המפתחות של המשתמש.";

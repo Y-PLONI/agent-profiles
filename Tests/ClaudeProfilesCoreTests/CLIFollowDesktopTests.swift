@@ -142,6 +142,89 @@ final class CLIFollowDesktopTests {
         #expect(try run(["CLAUDE_SECURESTORAGE_CONFIG_DIR": "/own"]) == "none|/own")
     }
 
+    #if !os(Windows)
+    private var versions: URL { home.appendingPathComponent(".local/share/claude/versions") }
+
+    /// A native install: versions that say who they are, and the link to one.
+    private func installNative(_ names: [String], linked: String) throws {
+        try fm.createDirectory(at: versions, withIntermediateDirectories: true)
+        for name in names {
+            try addVersion(name)
+        }
+        try fm.createDirectory(at: cli.launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: cli.launcher, withDestinationURL: versions.appendingPathComponent(linked))
+    }
+
+    private func addVersion(_ name: String) throws {
+        let file = versions.appendingPathComponent(name)
+        try "#!/bin/sh\necho \"\(name)|${CLAUDE_SECURESTORAGE_CONFIG_DIR:-none}|$*\"\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+    }
+
+    private func linkTarget() -> String? {
+        (try? fm.destinationOfSymbolicLink(atPath: cli.launcher.path)).map { URL(fileURLWithPath: $0).lastPathComponent }
+    }
+
+    private func output(of executable: URL, _ arguments: [String], path: String) throws -> String {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.environment = ["HOME": home.path, "PATH": path]
+        let out = Pipe()
+        process.standardOutput = out
+        try process.run()
+        process.waitUntilExit()
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @Test func fullPathLauncherFollowsTooAndTheLinkComesBack() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installNative(["2.1.9", "2.1.10"], linked: "2.1.10")
+        try desktop.startCLIFollowing()
+        #expect(linkTarget() == nil)
+
+        try desktop.switchTo(name: "two")
+        let login = cli.loginsDir.appendingPathComponent(second).path
+        #expect(try output(of: cli.launcher, ["-p", "a b"], path: "/usr/bin:/bin") == "2.1.10|\(login)|-p a b")
+        // Updates only add a version; the launcher runs the newest.
+        try addVersion("2.1.11")
+        #expect(try output(of: cli.launcher, [], path: "/usr/bin:/bin") == "2.1.11|\(login)|")
+
+        try cli.stopFollowingDesktop()
+        #expect(linkTarget() == "2.1.11")
+    }
+
+    @Test func aLinkPutBackByClaudeIsTakenOverAgain() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installNative(["2.1.10"], linked: "2.1.10")
+        try desktop.startCLIFollowing()
+        try fm.removeItem(at: cli.launcher)
+        try fm.createSymbolicLink(at: cli.launcher, withDestinationURL: versions.appendingPathComponent("2.1.10"))
+        try desktop.followInCLI()
+        #expect(linkTarget() == nil && fm.isExecutableFile(atPath: cli.launcher.path))
+    }
+
+    @Test func someoneElsesLauncherStays() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try fm.createDirectory(at: cli.launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\nexit 0\n".write(to: cli.launcher, atomically: true, encoding: .utf8)
+        try desktop.startCLIFollowing()
+        try cli.stopFollowingDesktop()
+        #expect(try String(contentsOf: cli.launcher, encoding: .utf8) == "#!/bin/sh\nexit 0\n")
+    }
+
+    @Test func shimFindsClaudeWithoutItOnPath() throws {
+        try installNative(["2.1.10"], linked: "2.1.10")
+        try cli.installShim()
+        #expect(try output(of: cli.shim, ["x"], path: "/usr/bin:/bin") == "2.1.10|none|x")
+    }
+    #endif
+
     private func followSlot() throws -> String {
         try String(contentsOf: cli.cliDir.appendingPathComponent("follow"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)

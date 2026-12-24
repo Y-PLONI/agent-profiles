@@ -334,7 +334,9 @@ public final class ProfileManager: Sendable {
     /// signed in, which can be long after the switch to it.
     public func followInCLI() throws {
         let cli = CLIProfileManager(home: home)
-        guard cli.followsDesktop, let account = activeAccountID() else { return }
+        guard cli.followsDesktop else { return }
+        try? cli.takeOverLauncher() // `claude install` can put its link back
+        guard let account = activeAccountID() else { return }
         try cli.follow(accountID: account)
     }
 

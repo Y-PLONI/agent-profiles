@@ -121,12 +121,14 @@ public final class CLIProfileManager: Sendable {
         }
         if !followsDesktop { try Data().write(to: followFile, options: .atomic) }
         if let accountID { try follow(accountID: accountID) }
+        try? takeOverLauncher()
     }
 
     public func stopFollowingDesktop() throws {
         guard followsDesktop else { return }
         if let own = ownAccount { try showAccount(own) }
         try fm.removeItem(at: followFile)
+        try? restoreLauncher()
     }
 
     /// Claude Desktop is on this account now. Does nothing unless following,
@@ -194,6 +196,101 @@ public final class CLIProfileManager: Sendable {
         guard rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
         #endif
     }
+
+    // MARK: - Claude Code's own launcher
+
+    /// Scripts, editors and other agents often run Claude Code by the full path
+    /// of its launcher, which no PATH shim sees. So while following, the
+    /// launcher is a script of ours too. Claude Code's updater leaves a launcher
+    /// it didn't create alone, and keeps adding versions under `versions/`.
+    public var launcher: URL { home.appendingPathComponent(".local/bin/claude") }
+    private var versionsDir: URL { home.appendingPathComponent(".local/share/claude/versions") }
+    private static let launcherMarker = "# Claude Profiles launcher"
+
+    /// Safe to call often. Only the native installer's link into `versions/` is
+    /// replaced: anything else at that path is somebody else's and stays.
+    /// Windows keeps its launcher, an .exe no script can stand in for.
+    public func takeOverLauncher() throws {
+        #if !os(Windows)
+        guard followsDesktop else { return }
+        let script = launcherScript
+        if let target = try? fm.destinationOfSymbolicLink(atPath: launcher.path) {
+            let resolved = URL(fileURLWithPath: target, relativeTo: launcher.deletingLastPathComponent())
+                .resolvingSymlinksInPath()
+            guard resolved.deletingLastPathComponent().path == versionsDir.resolvingSymlinksInPath().path else { return }
+        } else {
+            guard let current = ownLauncher, current != script else { return }
+        }
+        try replaceLauncher { temporary in
+            try Data(script.utf8).write(to: temporary)
+            try FilePermissions.set(0o755, at: temporary)
+        }
+        #endif
+    }
+
+    /// Put Claude Code's link back, on the newest version installed.
+    public func restoreLauncher() throws {
+        #if !os(Windows)
+        guard ownLauncher != nil, let newest = newestVersion else { return }
+        try replaceLauncher { temporary in
+            try fm.createSymbolicLink(atPath: temporary.path, withDestinationPath: newest.path)
+        }
+        #endif
+    }
+
+    #if !os(Windows)
+    /// The launcher's text, if it is our script.
+    private var ownLauncher: String? {
+        guard (try? fm.destinationOfSymbolicLink(atPath: launcher.path)) == nil,
+              let handle = try? FileHandle(forReadingFrom: launcher) else { return nil }
+        defer { try? handle.close() }
+        // Claude Code itself can be at this path, and it is huge.
+        guard let head = try? handle.read(upToCount: 8192),
+              let text = String(data: head, encoding: .utf8),
+              text.contains(Self.launcherMarker) else { return nil }
+        return text
+    }
+
+    private var newestVersion: URL? {
+        let names = (try? fm.contentsOfDirectory(atPath: versionsDir.path)) ?? []
+        return names
+            .filter { $0.allSatisfy { $0 == "." || ($0.isASCII && $0.isNumber) } && $0.first?.isNumber == true }
+            .sorted { $0.compare($1, options: .numeric) == .orderedAscending }
+            .last
+            .map { versionsDir.appendingPathComponent($0) }
+    }
+
+    /// Never leaves the path empty or half written.
+    private func replaceLauncher(_ make: (URL) throws -> Void) throws {
+        let temporary = launcher.deletingLastPathComponent()
+            .appendingPathComponent(".claude.\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temporary) }
+        try make(temporary)
+        guard rename(temporary.path, launcher.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// Paths are written out in full: a caller may have changed HOME.
+    private var launcherScript: String {
+        func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+        return """
+        #!/bin/sh
+        \(Self.launcherMarker)
+        # Claude Code, on the account Claude Desktop is on, for whatever runs it
+        # by this path. Turning "same as Claude Desktop" off puts its link back.
+        base=\(quoted(cliDir.path))
+        versions=\(quoted(versionsDir.path))
+        if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/follow" ]; then
+        \(Self.followScript)
+        fi
+        newest=$(PATH=/usr/bin:/bin; ls "$versions" 2>/dev/null | grep -E '^[0-9]+([.][0-9]+)*$' |
+            sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1)
+        if [ -n "$newest" ]; then exec "$versions/$newest" "$@"; fi
+        echo "claude (Claude Profiles launcher): no Claude Code version in $versions" >&2
+        exit 127
+
+        """
+    }
+    #endif
 
     @discardableResult
     public func createProfile(name rawName: String) throws -> String {
@@ -293,6 +390,16 @@ public final class CLIProfileManager: Sendable {
         (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeDirectory
     }
 
+    /// Point Claude Code's login at the followed account's folder.
+    private static let followScript = """
+        slot=""
+        IFS= read -r slot < "$base/follow" || :
+        if [ -z "${CLAUDE_SECURESTORAGE_CONFIG_DIR:-}" ] && [ -n "$slot" ] && [ -d "$base/logins/$slot" ]; then
+            CLAUDE_SECURESTORAGE_CONFIG_DIR="$base/logins/$slot"
+            export CLAUDE_SECURESTORAGE_CONFIG_DIR
+        fi
+    """
+
     static let shimScript = """
     #!/bin/sh
     # Claude Profiles CLI shim — runs `claude` as the profile picked in the
@@ -301,12 +408,7 @@ public final class CLIProfileManager: Sendable {
     # Following Claude Desktop keeps ~/.claude and moves only the login.
     base="\(shellBase)"
     if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/follow" ]; then
-        slot=""
-        IFS= read -r slot < "$base/follow" || :
-        if [ -z "${CLAUDE_SECURESTORAGE_CONFIG_DIR:-}" ] && [ -n "$slot" ] && [ -d "$base/logins/$slot" ]; then
-            CLAUDE_SECURESTORAGE_CONFIG_DIR="$base/logins/$slot"
-            export CLAUDE_SECURESTORAGE_CONFIG_DIR
-        fi
+    \(followScript)
     elif [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/active" ]; then
         IFS= read -r name < "$base/active"
         if [ -n "$name" ] && [ -d "$base/profiles/$name" ]; then
@@ -322,6 +424,8 @@ public final class CLIProfileManager: Sendable {
         if [ "$real" = "$self" ] || [ "$real" -ef "$self" ]; then continue; fi
         exec "$real" "$@"
     done
+    # Programs that don't read the shell's startup files may not have it on PATH.
+    if [ -x "$HOME/.local/bin/claude" ]; then exec "$HOME/.local/bin/claude" "$@"; fi
     echo "claude (Claude Profiles shim): real claude not found in PATH" >&2
     exit 127
     """
