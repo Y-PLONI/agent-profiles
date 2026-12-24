@@ -22,13 +22,21 @@ extension Commands {
                 return try await switchClaudeDesktop(to: name, quitting: desktop)
             }
 
+        case .claudeCLI where name == CLIProfileManager.desktopChoice:
+            guard claude.activeProfile() != nil else {
+                throw CLIError.failed("set Claude Desktop profiles up first: setup claude <name>")
+            }
+            try claude.startCLIFollowing()
+            return report(provider, name, state: "switched",
+                          "\(provider.title) follows Claude Desktop. Applies to claude commands started from now on.")
+
         case .claudeCLI:
             let manager = claudeCode
             let profile: String? = name.caseInsensitiveCompare("default") == .orderedSame ? nil : name
             if let profile, !claudeCodeNames().contains(profile) {
                 throw unknown(name, provider, choices: ["default"] + claudeCodeNames())
             }
-            target = (profile ?? "Default", profile ?? "default", { manager.activeProfile() == profile })
+            target = (profile ?? "Default", profile ?? "default", { !manager.followsDesktop && manager.activeProfile() == profile })
             if context.openInApp == nil, !target.isDone() {
                 // No app to ask: do what it would, the config folder made on first use.
                 if let profile, !manager.profiles().contains(profile) { try manager.createProfile(name: profile) }

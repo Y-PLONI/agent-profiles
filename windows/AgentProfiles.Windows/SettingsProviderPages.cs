@@ -107,7 +107,7 @@ public sealed partial class SettingsWindow
                 PanelParts.MenuButton(current is null ? "—" : CliTitle(current), items, state.Busy is null));
         }
         Add(SettingsParts.Section("Claude Code (CLI)\u200E",
-            L10n.Tr("Each Claude Code profile is its own config folder. A small claude.cmd placed first on your PATH picks the one chosen in the panel."),
+            L10n.Tr("A small claude.cmd placed first on your PATH picks the account. Same as Claude Desktop keeps one set of memory, settings and sessions; any other profile is its own config folder."),
             picker,
             SettingsParts.Row(L10n.Tr("Profile shim"), null,
                 PanelParts.PillButton(L10n.Tr("Install the claude profile shim"), async () => await InstallShimAsync())),
@@ -115,14 +115,17 @@ public sealed partial class SettingsWindow
                 state.PerformAsync(L10n.Tr("Creating a profile"), "new", "claude-cli", name))));
     }
 
-    static string CliTitle(NamedProfile profile) => profile.Name is { } name ? L10n.Latin(name) : L10n.Tr("Default");
+    internal static string CliTitle(NamedProfile profile) =>
+        profile.Name == NamedProfile.Desktop ? L10n.Tr("Same as Claude Desktop")
+        : profile.Name is { } name ? L10n.Latin(name) : L10n.Tr("Default");
 
     UIElement ClaudeProfileRow(NamedProfile profile, List<NamedProfile> codeProfiles)
     {
         var name = profile.Name ?? "";
         var tags = new List<string>();
         if (profile.Active) tags.Add(L10n.Tr("Desktop"));
-        if (codeProfiles.Any(cli => cli.Active && cli.Name == name)) tags.Add("CLI");
+        if (codeProfiles.Any(cli => cli.Active && (cli.Name == name || cli.Name == NamedProfile.Desktop && profile.Active)))
+            tags.Add("CLI");
 
         var usage = state.Usage?.Claude?.FirstOrDefault(entry => entry.Name == name)?.Usage;
         var parts = profile.Active && usage is not null && state.IsStale(usage) ? [] : Shares(usage?.Session, usage?.Weekly);

@@ -440,6 +440,18 @@ final class AgentCLITests {
         #expect(desktop.err.contains("isn't supported on this system yet"))
     }
 
+    @Test func claudeCodeCanFollowClaudeDesktop() async throws {
+        try setUpClaude()
+        let cli = CLIProfileManager(home: home)
+        #expect(await run(["switch", "claude-cli", ":desktop"]).code == 0)
+        #expect(cli.followsDesktop)
+        let status = await run(["status", "--json"])
+        #expect(try #require(try object(status.out)["claudeCode"] as? [String: Any])["followsDesktop"] as? Bool == true)
+        // Picking Default again ends it, though no profile is active either way.
+        #expect(await run(["switch", "claude-cli", "default"]).code == 0)
+        #expect(!cli.followsDesktop)
+    }
+
     @Test func claudeDesktopSwitchesByItselfWithoutTheApp() async throws {
         try setUpClaude()
         let desktop = FakeDesktop(quits: true)

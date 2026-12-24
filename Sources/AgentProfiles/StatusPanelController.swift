@@ -448,11 +448,21 @@ struct StatusPanelView: View {
                 .font(.system(size: 12, weight: .medium))
             Spacer()
             Menu {
+                Button {
+                    claude.followDesktopInCLI()
+                } label: {
+                    if claude.cliFollowsDesktop {
+                        Label(L10n.tr("Same as Claude Desktop"), systemImage: "checkmark")
+                    } else {
+                        Text(L10n.tr("Same as Claude Desktop"))
+                    }
+                }
+                Divider()
                 ForEach(names, id: \.self) { name in
                     Button {
                         actions.run(.switchCLI(name))
                     } label: {
-                        if name == claude.activeCLIProfile {
+                        if !claude.cliFollowsDesktop, name == claude.activeCLIProfile {
                             Label(name ?? L10n.tr("Default (~/.claude)"), systemImage: "checkmark")
                         } else {
                             Text(name ?? L10n.tr("Default (~/.claude)"))
@@ -460,7 +470,7 @@ struct StatusPanelView: View {
                     }
                 }
             } label: {
-                Text(claude.activeCLIProfile ?? L10n.tr("Default"))
+                Text(claude.cliFollowsDesktop ? L10n.tr("Same as Claude Desktop") : claude.activeCLIProfile ?? L10n.tr("Default"))
                     .font(.system(size: 12))
             }
             .menuStyle(.borderlessButton)

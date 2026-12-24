@@ -58,7 +58,8 @@ struct ClaudeSettingsView: View {
         let count = state.allProfiles.count
         var parts = [count == 1 ? L10n.tr("1 profile") : L10n.tr("%d profiles", count)]
         if let active = state.activeProfile { parts.append(L10n.tr("Desktop: %@", active)) }
-        if state.cliSetUp { parts.append(L10n.tr("Claude Code: %@", state.activeCLIProfile ?? L10n.tr("Default"))) }
+        if state.cliSetUp { parts.append(L10n.tr("Claude Code: %@", state.cliFollowsDesktop
+            ? L10n.tr("Same as Claude Desktop") : state.activeCLIProfile ?? L10n.tr("Default"))) }
         return parts.joined(separator: " · ")
     }
 
@@ -98,7 +99,7 @@ struct ClaudeSettingsView: View {
 
     private func row(_ name: String, index: Int) -> some View {
         let desktop = name == state.activeProfile
-        let cli = state.cliSetUp && name == state.activeCLIProfile
+        let cli = state.cliSetUp && (state.cliFollowsDesktop ? desktop : name == state.activeCLIProfile)
         return HStack(spacing: 10) {
             Initials(text: String(name.prefix(2)).uppercased(), tint: ProviderStyle.claude.accent)
             VStack(alignment: .leading, spacing: 2) {
@@ -122,7 +123,7 @@ struct ClaudeSettingsView: View {
                     .help(L10n.tr("Use this profile in Claude Desktop (Claude restarts)"))
             }
             Menu {
-                if state.cliSetUp, !cli {
+                if state.cliSetUp, !state.cliFollowsDesktop, !cli {
                     Button(L10n.tr("Use for Claude Code (CLI)")) { state.switchCLI(name) }
                 }
                 Button(L10n.tr("Rename…")) { state.renameProfile(name) }
@@ -169,14 +170,23 @@ struct ClaudeSettingsView: View {
         Section {
             if state.cliSetUp {
                 Picker(L10n.tr("Claude Code uses"), selection: Binding(
-                    get: { state.activeCLIProfile ?? "" },
-                    set: { state.switchCLI($0.isEmpty ? nil : $0) })) {
+                    get: { state.cliFollowsDesktop ? CLIProfileManager.desktopChoice : state.activeCLIProfile ?? "" },
+                    set: { choice in
+                        if choice == CLIProfileManager.desktopChoice {
+                            state.followDesktopInCLI()
+                        } else {
+                            state.switchCLI(choice.isEmpty ? nil : choice)
+                        }
+                    })) {
+                    Text(L10n.tr("Same as Claude Desktop")).tag(CLIProfileManager.desktopChoice)
                     Text(L10n.tr("Default (~/.claude)")).tag("")
                     ForEach(state.allProfiles, id: \.self) { Text($0).tag($0) }
                 }
-                Toggle(L10n.tr("Show Default in the menu"), isOn: Binding(
-                    get: { !state.cliDefaultHidden },
-                    set: { state.setDefaultRowHidden(!$0) }))
+                if !state.cliFollowsDesktop {
+                    Toggle(L10n.tr("Show Default in the menu"), isOn: Binding(
+                        get: { !state.cliDefaultHidden },
+                        set: { state.setDefaultRowHidden(!$0) }))
+                }
                 HStack {
                     Spacer()
                     Button(L10n.tr("Terminal Setup…")) { state.showCLIPathHelp() }
@@ -193,7 +203,9 @@ struct ClaudeSettingsView: View {
             Text("Claude Code (CLI)")
         } footer: {
             if state.cliSetUp {
-                Text(L10n.tr("Applies to `claude` commands started from now on; running sessions keep their account."))
+                Text(state.cliFollowsDesktop
+                    ? L10n.tr("Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`.")
+                    : L10n.tr("Applies to `claude` commands started from now on; running sessions keep their account."))
                     .foregroundStyle(.secondary)
             }
         }

@@ -90,6 +90,7 @@
 "Bottom bar" = "המדד התחתון";
 "Bring it back anytime via the ? button." = "אפשר להציג אותו שוב בכל עת באמצעות כפתור ?.";
 "Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one." = "העברת Claude,‏ Codex או אפליקציה של ספק שהופעל (כגון Antigravity) לקדמת המסך מחליפה את הסמל בהתאם. באפליקציות אחרות, לרבות מסוף, נשאר הספק האחרון.";
+"CLI follows Claude Desktop" = "שורת הפקודה עוקבת אחרי Claude Desktop";
 "CLI profiles — terminal setup" = "פרופילי שורת הפקודה — הגדרת המסוף";
 "CLI rename failed" = "שינוי השם בשורת הפקודה נכשל";
 "CLI setup failed" = "הגדרת שורת הפקודה נכשלה";
@@ -379,6 +380,7 @@
 "Restoring previous account…" = "משחזר את החשבון הקודם…";
 "Run" = "רצף";
 "Run claude in a new terminal — it asks you to log in once." = "יש להריץ claude במסוף חדש — תתבקשו להתחבר פעם אחת.";
+"Same as Claude Desktop" = "כמו ב-Claude Desktop";
 "Save" = "שמירה";
 "Save Current Account…" = "שמירת החשבון הנוכחי…";
 "Save This Account and Add Another…" = "שמירת חשבון זה והוספת חשבון נוסף…";
@@ -457,6 +459,7 @@
 "Switched to %@. Restart ChatGPT to apply." = "בוצע מעבר אל %@. יש להפעיל את ChatGPT מחדש כדי להחיל את השינוי.";
 "Switching" = "מעבר בין חשבונות";
 "Switching Antigravity's account…" = "מתבצע מעבר בין חשבונות Antigravity…";
+"Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`." = "החלפת חשבון ב-Claude Desktop מחליפה גם את `claude`, עם אותם זיכרון, הגדרות ושיחות. בחשבון חדש במסוף מתחברים פעם אחת: מריצים `claude` ואז `/login`.";
 "Switching accounts…" = "מתבצע מעבר בין חשבונות…";
 "Switching profiles…" = "מחליף פרופיל…";
 "Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain." = "המעבר סוגר את Antigravity, מחליף את ההתחברות ופותח אותו שוב; גם `agy` עובר לחשבון שנבחר. הוספת חשבון שומרת את החשבון המחובר כעת ופותחת את Antigravity ללא התחברות, כדי לאפשר כניסה באמצעות חשבון Google נוסף. פרטי ההתחברות השמורים נשארים בצרור המפתחות של המשתמש.";

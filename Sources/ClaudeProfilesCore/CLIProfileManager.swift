@@ -71,20 +71,128 @@ public final class CLIProfileManager: Sendable {
     }
 
     /// nil = the default account: plain ~/.claude, untouched by this app.
+    /// Also nil while following Claude Desktop, which uses no profile folder.
     public func activeProfile() -> String? {
-        guard let raw = try? String(contentsOf: activeFile, encoding: .utf8) else { return nil }
+        guard !followsDesktop, let raw = try? String(contentsOf: activeFile, encoding: .utf8) else { return nil }
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return profiles().contains(name) ? name : nil
     }
 
-    /// nil switches back to the default account.
+    /// nil switches back to the default account. Either way the CLI stops
+    /// following Claude Desktop.
     public func setActive(_ name: String?) throws {
+        if let name, !profiles().contains(name) { throw ProfileError.profileNotFound(name) }
+        if followsDesktop { try stopFollowingDesktop() }
         guard let name else {
             try? fm.removeItem(at: activeFile)
             return
         }
-        guard profiles().contains(name) else { throw ProfileError.profileNotFound(name) }
         try (name + "\n").write(to: activeFile, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - Following Claude Desktop
+
+    /// The name `switch claude-cli` takes for following Claude Desktop. No
+    /// profile can have it: `:` isn't allowed in profile names.
+    public static let desktopChoice = ":desktop"
+
+    /// Following Claude Desktop keeps Claude Code on the plain ~/.claude, so
+    /// memory, settings and sessions stay one set, and moves only the login:
+    /// the shim points CLAUDE_SECURESTORAGE_CONFIG_DIR, which Claude Code
+    /// keys its stored login on, at a folder for the account.
+    ///
+    /// The file is there while following. It names the account's folder under
+    /// `logins/`, or is empty for the login Claude Code already had.
+    private var followFile: URL { cliDir.appendingPathComponent("follow") }
+    /// The account of the login Claude Code had before following began.
+    private var ownAccountFile: URL { cliDir.appendingPathComponent("follow-own-account") }
+    public var loginsDir: URL { cliDir.appendingPathComponent("logins") }
+    /// What Claude Code remembered about each account (`oauthAccount`).
+    private var accountsDir: URL { cliDir.appendingPathComponent("accounts") }
+    private var configFile: URL { home.appendingPathComponent(".claude.json").resolvingSymlinksInPath() }
+
+    public var followsDesktop: Bool { fm.fileExists(atPath: followFile.path) }
+
+    public func startFollowingDesktop(accountID: String?) throws {
+        try fm.createDirectory(at: cliDir, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: ownAccountFile.path) {
+            let current = (readConfig()?["oauthAccount"] as? [String: Any])?["accountUuid"] as? String
+            try Data((current ?? "").utf8).write(to: ownAccountFile, options: .atomic)
+        }
+        if !followsDesktop { try Data().write(to: followFile, options: .atomic) }
+        if let accountID { try follow(accountID: accountID) }
+    }
+
+    public func stopFollowingDesktop() throws {
+        guard followsDesktop else { return }
+        if let own = ownAccount { try showAccount(own) }
+        try fm.removeItem(at: followFile)
+    }
+
+    /// Claude Desktop is on this account now. Does nothing unless following,
+    /// or when the CLI is on it already.
+    public func follow(accountID: String) throws {
+        guard followsDesktop, Self.isAccountID(accountID) else { return }
+        let slot = accountID == ownAccount ? "" : accountID
+        let current = (try? String(contentsOf: followFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard slot != current else { return }
+        if !slot.isEmpty {
+            try fm.createDirectory(at: loginsDir.appendingPathComponent(slot), withIntermediateDirectories: true)
+        }
+        try showAccount(accountID)
+        try Data((slot.isEmpty ? "" : slot + "\n").utf8).write(to: followFile, options: .atomic)
+    }
+
+    private var ownAccount: String? {
+        guard let raw = try? String(contentsOf: ownAccountFile, encoding: .utf8) else { return nil }
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.isAccountID(id) ? id : nil
+    }
+
+    private static func isAccountID(_ id: String) -> Bool {
+        !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
+    private func readConfig() -> [String: Any]? {
+        guard let data = try? Data(contentsOf: configFile) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// ~/.claude.json is shared between the logins, and its `oauthAccount` is
+    /// what Claude Code shows and sends as the signed-in account. Keep the one
+    /// there now, and put back the one kept for `accountID`; with none kept,
+    /// Claude Code fills it in again itself.
+    private func showAccount(_ accountID: String) throws {
+        guard var config = readConfig() else { return }
+        let current = config["oauthAccount"] as? [String: Any]
+        let currentID = current?["accountUuid"] as? String
+        guard currentID != accountID else { return }
+        if let current, let currentID, Self.isAccountID(currentID) {
+            try fm.createDirectory(at: accountsDir, withIntermediateDirectories: true)
+            try writePrivate(current, to: accountsDir.appendingPathComponent(currentID + ".json"))
+        }
+        let kept = (try? Data(contentsOf: accountsDir.appendingPathComponent(accountID + ".json")))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard current != nil || kept != nil else { return }
+        config["oauthAccount"] = kept
+        try writePrivate(config, to: configFile)
+    }
+
+    /// Readable by this user only, and never half written.
+    private func writePrivate(_ object: [String: Any], to url: URL) throws {
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .withoutEscapingSlashes])
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temporary) }
+        guard fm.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        #if os(Windows)
+        try data.write(to: url, options: .atomic)
+        #else
+        guard rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        #endif
     }
 
     @discardableResult
@@ -154,6 +262,15 @@ public final class CLIProfileManager: Sendable {
         setlocal DisableDelayedExpansion
         set "SHIM_DIR=%~dp0"
         if defined CLAUDE_CONFIG_DIR goto run
+        if not exist "%SHIM_DIR%..\follow" goto profile
+        if defined CLAUDE_SECURESTORAGE_CONFIG_DIR goto run
+        set "SLOT="
+        set /p SLOT=<"%SHIM_DIR%..\follow"
+        if not defined SLOT goto run
+        if not exist "%SHIM_DIR%..\logins\%SLOT%\" goto run
+        for %%I in ("%SHIM_DIR%..\logins\%SLOT%") do set "CLAUDE_SECURESTORAGE_CONFIG_DIR=%%~fI"
+        goto run
+        :profile
         if not exist "%SHIM_DIR%..\active" goto run
         set "ACTIVE="
         set /p ACTIVE=<"%SHIM_DIR%..\active"
@@ -181,8 +298,16 @@ public final class CLIProfileManager: Sendable {
     # Claude Profiles CLI shim — runs `claude` as the profile picked in the
     # menu bar app. An explicit CLAUDE_CONFIG_DIR (env or alias) always wins,
     # and the Default profile leaves everything untouched (plain ~/.claude).
+    # Following Claude Desktop keeps ~/.claude and moves only the login.
     base="\(shellBase)"
-    if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/active" ]; then
+    if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/follow" ]; then
+        slot=""
+        IFS= read -r slot < "$base/follow" || :
+        if [ -z "${CLAUDE_SECURESTORAGE_CONFIG_DIR:-}" ] && [ -n "$slot" ] && [ -d "$base/logins/$slot" ]; then
+            CLAUDE_SECURESTORAGE_CONFIG_DIR="$base/logins/$slot"
+            export CLAUDE_SECURESTORAGE_CONFIG_DIR
+        fi
+    elif [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -f "$base/active" ]; then
         IFS= read -r name < "$base/active"
         if [ -n "$name" ] && [ -d "$base/profiles/$name" ]; then
             CLAUDE_CONFIG_DIR="$base/profiles/$name"
@@ -208,6 +333,13 @@ public final class CLIProfileManager: Sendable {
     # _cli/active, which the `claude` shim reads at every launch. Applies to
     # claude commands started from now on, never to ones already running.
     base="\(shellBase)"
+    if [ -f "$base/follow" ]; then
+        case "${1:-}" in
+        "") echo "following Claude Desktop" ;;
+        *) echo "claude-profile: the CLI follows Claude Desktop; change that in the app" >&2; exit 1 ;;
+        esac
+        exit 0
+    fi
     case "${1:-}" in
     "")
         name=""

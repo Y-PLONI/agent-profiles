@@ -325,6 +325,26 @@ public final class ProfileManager: Sendable {
         }
         try pointClaudeDir(at: dest)
         try pointThirdPartyDir(for: name)
+        // The Desktop switch stands whether or not the CLI can come along.
+        try? followInCLI()
+    }
+
+    /// Put a CLI that follows Claude Desktop on the active profile's account.
+    /// Safe to call often: a profile's account is only known once it has
+    /// signed in, which can be long after the switch to it.
+    public func followInCLI() throws {
+        let cli = CLIProfileManager(home: home)
+        guard cli.followsDesktop, let account = activeAccountID() else { return }
+        try cli.follow(accountID: account)
+    }
+
+    /// Start the CLI following Claude Desktop, from the account in use now.
+    public func startCLIFollowing() throws {
+        try CLIProfileManager(home: home).startFollowingDesktop(accountID: activeAccountID())
+    }
+
+    private func activeAccountID() -> String? {
+        activeProfile().flatMap { desktopLogin(profile: $0)?.sealed.accountID }
     }
 
     @discardableResult

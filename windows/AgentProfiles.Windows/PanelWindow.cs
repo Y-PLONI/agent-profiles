@@ -172,7 +172,7 @@ public sealed class PanelWindow : Window
         var card = new CardModel("claude", "Claude", "#D97757")
         {
             Account = active?.Name,
-            Badge = active is null ? null : cli == active.Name ? L10n.Tr("Desktop") + " · CLI" : L10n.Tr("Desktop"),
+            Badge = active is null ? null : cli == active.Name || cli == NamedProfile.Desktop ? L10n.Tr("Desktop") + " · CLI" : L10n.Tr("Desktop"),
             Incident = state.IncidentFor("claude"),
             DashboardURL = "https://claude.ai/settings/usage",
         };
@@ -702,12 +702,11 @@ public sealed class PanelWindow : Window
 
     UIElement ClaudeCodePicker(List<NamedProfile> profiles)
     {
-        static string Title(NamedProfile profile) => profile.Name is { } name ? L10n.Latin(name) : L10n.Tr("Default");
         var row = new DockPanel();
-        var items = profiles.Select(profile => (Title(profile), profile.Active, (Action)(async () =>
+        var items = profiles.Select(profile => (SettingsWindow.CliTitle(profile), profile.Active, (Action)(async () =>
             await Report(state.PerformAsync(L10n.Tr("Switching Claude Code"), "switch", "claude-cli", profile.Name ?? "default"), "Claude Code")))).ToArray();
         var active = profiles.FirstOrDefault(profile => profile.Active);
-        var picker = PanelParts.MenuButton(active is null ? "—" : Title(active), items, state.Busy is null);
+        var picker = PanelParts.MenuButton(active is null ? "—" : SettingsWindow.CliTitle(active), items, state.Busy is null);
         picker.Margin = new Thickness(0, -3, -6, -3);
         DockPanel.SetDock(picker, Dock.Right);
         row.Children.Add(picker);

@@ -27,6 +27,7 @@ final class AppState: ObservableObject {
     /// they have no limits, no usage to ask for and nothing for History.
     @Published var thirdPartyProviders: [String: ThirdPartyProvider] = [:]
     @Published var activeCLIProfile: String?    // nil = default ~/.claude
+    @Published var cliFollowsDesktop = false
     @Published var cliSetUp = false
     @Published var cliDefaultHidden = false
     @Published var usage: [String: ProfileUsage] = [:] // per Desktop profile
@@ -103,6 +104,9 @@ final class AppState: ObservableObject {
         // still asks to log in once.
         cliCreated = Set(cli.profiles())
         allProfiles = manager.ordered(Array(cliCreated.union(profiles)))
+        // A profile's account is only known once it has signed in.
+        try? manager.followInCLI()
+        cliFollowsDesktop = cli.followsDesktop
         activeCLIProfile = cli.activeProfile()
         cliSetUp = cli.isSetUp
         cliDefaultHidden = cli.defaultHidden
@@ -710,9 +714,23 @@ final class AppState: ObservableObject {
         refresh()
     }
 
+    func followDesktopInCLI() {
+        do {
+            try manager.startCLIFollowing()
+            Notifier.post(L10n.tr("CLI follows Claude Desktop"),
+                          L10n.tr("Applies to claude commands you start from now on."))
+        } catch {
+            Notifier.post(L10n.tr("CLI switch failed"), error.localizedDescription)
+        }
+        refresh()
+    }
+
     func setUpCLIProfiles() {
         do {
+            // A first setup follows Claude Desktop; an earlier choice stands.
+            let first = !cli.isSetUp && cli.profiles().isEmpty
             try cli.installShim()
+            if first, manager.activeProfile() != nil { try manager.startCLIFollowing() }
         } catch {
             Notifier.post(L10n.tr("CLI setup failed"), error.localizedDescription)
             return

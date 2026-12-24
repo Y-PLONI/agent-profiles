@@ -90,6 +90,7 @@
 "Bottom bar" = "Bottom bar";
 "Bring it back anytime via the ? button." = "Bring it back anytime via the ? button.";
 "Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one." = "Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one.";
+"CLI follows Claude Desktop" = "CLI follows Claude Desktop";
 "CLI profiles — terminal setup" = "CLI profiles — terminal setup";
 "CLI rename failed" = "CLI rename failed";
 "CLI setup failed" = "CLI setup failed";
@@ -379,6 +380,7 @@
 "Restoring previous account…" = "Restoring previous account…";
 "Run" = "Run";
 "Run claude in a new terminal — it asks you to log in once." = "Run claude in a new terminal — it asks you to log in once.";
+"Same as Claude Desktop" = "Same as Claude Desktop";
 "Save" = "Save";
 "Save Current Account…" = "Save Current Account…";
 "Save This Account and Add Another…" = "Save This Account and Add Another…";
@@ -457,6 +459,7 @@
 "Switched to %@. Restart ChatGPT to apply." = "Switched to %@. Restart ChatGPT to apply.";
 "Switching" = "Switching";
 "Switching Antigravity's account…" = "Switching Antigravity's account…";
+"Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`." = "Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`.";
 "Switching accounts…" = "Switching accounts…";
 "Switching profiles…" = "Switching profiles…";
 "Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain." = "Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain.";

@@ -44,7 +44,11 @@ public sealed record ProviderUsage(string Id, string Name, string BrandHex, stri
 
 public sealed record ProviderInfo(string Id, string Name, string BrandHex, bool SignedIn);
 
-public sealed record NamedProfile(string? Name, bool Active);
+public sealed record NamedProfile(string? Name, bool Active)
+{
+    /// <summary>The engine's name for a claude that follows Claude Desktop.</summary>
+    public const string Desktop = ":desktop";
+}
 
 public sealed record ProfileLists(List<NamedProfile>? Claude, List<NamedProfile>? ClaudeCode, List<CodexAccount>? Codex);
 

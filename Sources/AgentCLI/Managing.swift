@@ -32,7 +32,10 @@ extension Commands {
         case .claudeCLI:
             guard name == nil else { throw CLIError.usage("setup claude-cli takes no name") }
             let manager = claudeCode
+            // A first setup follows Claude Desktop; an earlier choice stands.
+            let first = !manager.isSetUp && manager.profiles().isEmpty
             try manager.installShim()
+            if first, claude.activeProfile() != nil { try claude.startCLIFollowing() }
             #if os(Windows)
             let shim = manager.windowsShim.path, pathCommand = CLIProfileManager.windowsPathLine
             let how = "Put it first on your PATH with this PowerShell line, then open a new terminal:"

@@ -19,6 +19,8 @@ struct Commands {
         let desktop = claude.activeProfile()
         let provider = desktop.flatMap(claude.thirdPartyProvider(profile:))
         let usage = provider != nil ? nil : desktop.flatMap(claude.usage(profile:)).map { ClaudeUsageReport($0, now: now) }
+        try? claude.followInCLI() // a sign-in may have told us the account since the switch
+        let follows = claudeCode.followsDesktop
         let code = claudeCode.activeProfile()
         let account = codexAccount()
 
@@ -30,7 +32,7 @@ struct Commands {
                            // master: the list is whole; linked/detached: it needs a relink
                            "sharedHistoryState": sharedHistoryState] as [String: Any],
                 // null is the default account, the plain ~/.claude
-                "claudeCode": ["profile": orNull(code)] as [String: Any],
+                "claudeCode": ["profile": orNull(code), "followsDesktop": follows] as [String: Any],
                 "codex": ["signedIn": account.signedIn, "account": orNull(account.report?.json)] as [String: Any],
             ] as [String: Any])
         }
@@ -38,7 +40,7 @@ struct Commands {
         if let provider { claudeLine += ": " + provider.noLimitText } else if let usage { claudeLine += ": " + usage.text(now: now) }
         context.output([
             row(.claude, claudeLine),
-            row(.claudeCLI, code ?? "default"),
+            row(.claudeCLI, follows ? "follows Claude Desktop" : code ?? "default"),
             row(.codex, account.text),
         ].joined(separator: "\n"))
     }
@@ -76,9 +78,15 @@ struct Commands {
                 let active = claude.activeProfile()
                 entries = claude.ordered(claude.profiles()).map { ListEntry(name: $0, active: $0 == active) }
             case .claudeCLI:
+                try? claude.followInCLI()
+                let follows = claudeCode.followsDesktop
                 let active = claudeCode.activeProfile()
+                let isDefault = !follows && active == nil
+                let following = claudeCode.isSetUp && claude.activeProfile() != nil
+                    ? [ListEntry(name: CLIProfileManager.desktopChoice, active: follows)] : []
                 // Default, the plain ~/.claude, is null in JSON.
-                entries = [ListEntry(name: "default", active: active == nil, json: ["name": NSNull(), "active": active == nil])]
+                entries = following
+                    + [ListEntry(name: "default", active: isDefault, json: ["name": NSNull(), "active": isDefault])]
                     + claudeCodeNames().map { ListEntry(name: $0, active: $0 == active) }
             case .codex:
                 let activeID = (try? codex.liveState())?.matchingProfileID

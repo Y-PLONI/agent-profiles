@@ -393,7 +393,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if name != state.activeProfile { state.switchTo(name) }
             case "claude-cli":
                 guard let name else { continue }
-                if name == "Default" {
+                if name == CLIProfileManager.desktopChoice {
+                    state.followDesktopInCLI()
+                } else if name == "Default" {
                     state.switchCLI(nil)
                 } else if state.allProfiles.contains(name) {
                     state.switchCLI(name)

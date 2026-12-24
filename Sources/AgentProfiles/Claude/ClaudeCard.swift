@@ -20,7 +20,7 @@ extension AppState {
                 break
             }
             card.account = active
-            card.badge = activeCLIProfile == active ? L10n.tr("Desktop · CLI") : L10n.tr("Desktop")
+            card.badge = activeCLIProfile == active || (cliSetUp && cliFollowsDesktop) ? L10n.tr("Desktop · CLI") : L10n.tr("Desktop")
             if let provider = thirdPartyProviders[active] {
                 card.noLimit = true
                 card.subtitle = provider.shortName

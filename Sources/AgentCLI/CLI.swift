@@ -202,6 +202,9 @@ public enum CLI {
                                 switch and wait until it is done; on macOS through
                                 the Agent Profiles app (--no-wait returns right away),
                                 on Windows by itself, closing and reopening Claude
+      switch claude-cli :desktop
+                                claude follows the Claude Desktop account, with
+                                the same ~/.claude memory, settings and sessions
 
       setup claude <name>       the Claude Desktop login in use becomes profile <name>
                                 (Windows; on macOS the app sets profiles up)
