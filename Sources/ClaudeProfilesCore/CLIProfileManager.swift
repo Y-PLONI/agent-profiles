@@ -122,6 +122,7 @@ public final class CLIProfileManager: Sendable {
         if !followsDesktop { try Data().write(to: followFile, options: .atomic) }
         if let accountID { try follow(accountID: accountID) }
         try? takeOverLauncher()
+        syncEditors()
     }
 
     public func stopFollowingDesktop() throws {
@@ -129,6 +130,7 @@ public final class CLIProfileManager: Sendable {
         if let own = ownAccount { try showAccount(own) }
         try fm.removeItem(at: followFile)
         try? restoreLauncher()
+        editors.point(at: nil)
     }
 
     /// Claude Desktop is on this account now. Does nothing unless following,
@@ -144,6 +146,17 @@ public final class CLIProfileManager: Sendable {
         }
         try showAccount(accountID)
         try Data((slot.isEmpty ? "" : slot + "\n").utf8).write(to: followFile, options: .atomic)
+    }
+
+    private var editors: EditorLogin { EditorLogin(home: home, loginsDir: loginsDir) }
+
+    /// Keep the editor extensions on the same login as the shim. Safe to call
+    /// often; does nothing unless following.
+    public func syncEditors() {
+        guard followsDesktop else { return }
+        let slot = (try? String(contentsOf: followFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        editors.point(at: Self.isAccountID(slot) ? slot : nil)
     }
 
     private var ownAccount: String? {

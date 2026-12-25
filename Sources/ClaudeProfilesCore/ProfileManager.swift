@@ -336,8 +336,8 @@ public final class ProfileManager: Sendable {
         let cli = CLIProfileManager(home: home)
         guard cli.followsDesktop else { return }
         try? cli.takeOverLauncher() // `claude install` can put its link back
-        guard let account = activeAccountID() else { return }
-        try cli.follow(accountID: account)
+        if let account = activeAccountID() { try cli.follow(accountID: account) }
+        cli.syncEditors()
     }
 
     /// Start the CLI following Claude Desktop, from the account in use now.

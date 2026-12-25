@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import PlatformSupport
 @testable import ClaudeProfilesCore
 
 /// Following Claude Desktop: one ~/.claude, one login per account.
@@ -231,5 +232,127 @@ final class CLIFollowDesktopTests {
     private func followSlot() throws -> String {
         try String(contentsOf: cli.cliDir.appendingPathComponent("follow"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Editor extensions
+
+    private var editorSettings: URL {
+        PlatformPaths.appData(home: home).appendingPathComponent("Code/User/settings.json")
+    }
+
+    private func installEditor(settings: String?, extensionInstalled: Bool = true) throws {
+        try fm.createDirectory(at: editorSettings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let settings { try Data(settings.utf8).write(to: editorSettings) }
+        if extensionInstalled {
+            try fm.createDirectory(at: home.appendingPathComponent(".vscode/extensions/anthropic.claude-code-2.0.0"),
+                                   withIntermediateDirectories: true)
+        }
+    }
+
+    private func editorText() throws -> String { try String(contentsOf: editorSettings, encoding: .utf8) }
+
+    private func editorVariables() throws -> [String: String] {
+        let plain = JSONC.plain([UInt8](try Data(contentsOf: editorSettings)))
+        let settings = try #require(try JSONSerialization.jsonObject(with: Data(plain)) as? [String: Any])
+        let list = settings["claudeCode.environmentVariables"] as? [[String: String]] ?? []
+        return Dictionary(uniqueKeysWithValues: list.map { ($0["name"]!, $0["value"]!) })
+    }
+
+    private func login(_ account: String) -> String {
+        let folder = cli.loginsDir.appendingPathComponent(account)
+        return PlatformPaths.nativePath(folder) ?? folder.path
+    }
+
+    @Test func editorExtensionFollowsAndTheRestOfItsSettingsStay() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        let rest = """
+            // שלי: "claudeCode.environmentVariables": [] /* */
+            "editor.note": "// not a comment, ] } ,",
+            "nested": { "claudeCode.environmentVariables": 1 },
+        """
+        try installEditor(settings: """
+        {
+        \(rest)
+            "claudeCode.environmentVariables": [ { "name": "MINE", "value": "1" }, ],
+            "last": true,
+        }
+        """)
+        try desktop.startCLIFollowing()
+        #expect(try editorVariables() == ["MINE": "1"])
+
+        try desktop.switchTo(name: "two")
+        #expect(try editorVariables() == ["MINE": "1", "CLAUDE_SECURESTORAGE_CONFIG_DIR": login(second)])
+        #expect(try editorText().contains(rest))
+        #expect(try editorText().contains("\"last\": true,"))
+
+        let written = try editorText()
+        try desktop.followInCLI()
+        #expect(try editorText() == written)
+
+        try desktop.switchTo(name: "one")
+        #expect(try editorVariables() == ["MINE": "1"])
+        try desktop.switchTo(name: "two")
+        try cli.setActive(nil)
+        #expect(try editorVariables() == ["MINE": "1"])
+    }
+
+    @Test func editorVariablesWrittenAsAnObjectKeepTheOthers() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installEditor(settings: """
+        {
+            "claudeCode.environmentVariables": {
+                "HTTPS_PROXY": "http://127.0.0.1:1",
+            },
+            "after": 1
+        }
+        """)
+        func variables() throws -> [String: String] {
+            let plain = JSONC.plain([UInt8](try Data(contentsOf: editorSettings)))
+            let settings = try #require(try JSONSerialization.jsonObject(with: Data(plain)) as? [String: Any])
+            return try #require(settings["claudeCode.environmentVariables"] as? [String: String])
+        }
+        try desktop.startCLIFollowing()
+        try desktop.switchTo(name: "two")
+        #expect(try variables() == ["HTTPS_PROXY": "http://127.0.0.1:1", "CLAUDE_SECURESTORAGE_CONFIG_DIR": login(second)])
+        try cli.setActive(nil)
+        #expect(try variables() == ["HTTPS_PROXY": "http://127.0.0.1:1"])
+        #expect(try editorText().contains("\"after\": 1"))
+    }
+
+    @Test(arguments: ["{}", "", "{\n    \"a\": 1\n}\n"])
+    func editorSettingsWithoutTheListGetOne(settings: String) throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installEditor(settings: settings)
+        try desktop.startCLIFollowing()
+        #expect(try editorText() == settings)
+        try desktop.switchTo(name: "two")
+        #expect(try editorVariables() == ["CLAUDE_SECURESTORAGE_CONFIG_DIR": login(second)])
+    }
+
+    @Test(arguments: [
+        #"{ "claudeCode.environmentVariables": [ { "name": "CLAUDE_CONFIG_DIR", "value": "/mine" } ] }"#,
+        #"{ "claudeCode.environmentVariables": [ { "name": "CLAUDE_SECURESTORAGE_CONFIG_DIR", "value": "/mine" } ] }"#,
+        #"{ "claudeCode.environmentVariables": "odd" }"#,
+        #"{ broken"#,
+    ])
+    func editorSettingsTheUserDecidedOnStay(settings: String) throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installEditor(settings: settings)
+        try desktop.startCLIFollowing()
+        try desktop.switchTo(name: "two")
+        #expect(try editorText() == settings)
+    }
+
+    @Test func editorWithoutTheExtensionIsLeftAlone() throws {
+        try makeDesktopProfiles()
+        try writeConfig(account: first)
+        try installEditor(settings: "{}", extensionInstalled: false)
+        try desktop.startCLIFollowing()
+        try desktop.switchTo(name: "two")
+        #expect(try editorText() == "{}")
     }
 }

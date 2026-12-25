@@ -204,7 +204,7 @@ struct ClaudeSettingsView: View {
         } footer: {
             if state.cliSetUp {
                 Text(state.cliFollowsDesktop
-                    ? L10n.tr("Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`. Tools that run `~/.local/bin/claude` directly follow too.")
+                    ? L10n.tr("Switching accounts in Claude Desktop switches `claude` too, with the same memory, settings and sessions. An account new to the terminal signs in once: run `claude`, then `/login`. The VS Code extension and tools that run `~/.local/bin/claude` directly follow too.")
                     : L10n.tr("Applies to `claude` commands started from now on; running sessions keep their account."))
                     .foregroundStyle(.secondary)
             }
